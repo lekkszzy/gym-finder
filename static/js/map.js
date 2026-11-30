@@ -182,6 +182,7 @@ document.getElementById('resetBtn').addEventListener('click', function () {
         searchMarker = null;
     }
     searchPoint = null;
+    clearCoverage();
     showGyms(gymsData);
     map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
 });
@@ -320,7 +321,7 @@ const ROUTE_STYLE = { color: '#fd7e14', weight: 4, opacity: 0.6 };
 const ROUTE_HIGHLIGHT = { color: '#fd7e14', weight: 7, opacity: 1 };
 
 // Layer control so users can switch each layer on and off
-L.control.layers(null, {
+const layerControl = L.control.layers(null, {
     'Gyms': clusterGroup,
     'Areas': areaLayer,
     'Routes': routeLayer
@@ -338,6 +339,7 @@ async function loadAreasAndRoutes() {
                 areaShapes[feature.id] = layer;
                 layer.bindTooltip(feature.properties.name);
                 areaSelect.add(new Option(feature.properties.name, feature.id));
+                coverageArea.add(new Option(feature.properties.name, feature.id));
             }
         }).eachLayer(layer => areaLayer.addLayer(layer));
     }
@@ -404,6 +406,62 @@ document.getElementById('routeSelect').addEventListener('change', e => searchRou
 document.getElementById('buffer').addEventListener('change', () => {
     searchRoute(document.getElementById('routeSelect').value);
 });
+
+// ===== Coverage analysis: "gym deserts" -> GET /api/gyms/coverage/ =====
+const coverageRadius = document.getElementById('coverageRadius');
+const coverageArea = document.getElementById('coverageArea');
+const coverageStats = document.getElementById('coverageStats');
+
+const coverageLayer = L.featureGroup().addTo(map);
+layerControl.addOverlay(coverageLayer, 'Gym deserts');
+
+const GAP_STYLE = { color: '#dc3545', weight: 1, fillColor: '#dc3545', fillOpacity: 0.35 };
+const COVERED_STYLE = { stroke: false, fillColor: '#198754', fillOpacity: 0.12 };
+
+async function showCoverage() {
+    const radiusM = Number(coverageRadius.value);
+    const params = new URLSearchParams({ radius_m: radiusM });
+    if (coverageArea.value) params.set('area', coverageArea.value);
+
+    coverageStats.textContent = 'Calculating...';
+    const data = await fetchGyms(`/api/gyms/coverage/?${params}`);
+    if (!data) {
+        coverageStats.textContent = '';
+        return;
+    }
+
+    coverageLayer.clearLayers();
+    // Green = within walking distance of a gym, red = gym desert
+    if (data.covered) {
+        L.geoJSON(data.covered, { style: COVERED_STYLE, interactive: false }).addTo(coverageLayer);
+    }
+    if (data.gaps) {
+        L.geoJSON(data.gaps, { style: GAP_STYLE })
+            .bindTooltip(`No gym within ${formatDistance(radiusM)}`, { sticky: true })
+            .addTo(coverageLayer);
+    }
+    if (coverageLayer.getLayers().length) {
+        map.fitBounds(coverageLayer.getBounds(), { padding: [20, 20] });
+    }
+
+    coverageStats.innerHTML = `
+        <strong>${data.coverage_percent}%</strong> of ${escapeHtml(data.study_area)} is within
+        ${formatDistance(radiusM)} of a gym.<br>
+        Gym deserts: <strong>${data.gap_km2} km²</strong> of ${data.area_km2} km².
+    `;
+}
+
+function clearCoverage() {
+    coverageLayer.clearLayers();
+    coverageStats.textContent = '';
+}
+
+function formatDistance(metres) {
+    return metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
+}
+
+document.getElementById('coverageBtn').addEventListener('click', showCoverage);
+document.getElementById('coverageClearBtn').addEventListener('click', clearCoverage);
 
 // ===== Offline banner =====
 // navigator.onLine is false when the device has no network connection

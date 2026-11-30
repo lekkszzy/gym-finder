@@ -88,6 +88,27 @@
                 <label for="buffer" class="form-label small">Distance from route (m)</label>
                 <input type="number" id="buffer" class="form-control form-control-sm mb-3" min="1" max="5000" value="500">
 
+                <!-- Coverage analysis ("gym deserts") -->
+                <h2 class="h6">Gym deserts</h2>
+                <p class="small text-muted mb-2">Shows areas (red) with no gym within walking distance.</p>
+                <div class="d-flex gap-2 mb-2">
+                    <label for="coverageRadius" class="visually-hidden">Walking distance</label>
+                    <select id="coverageRadius" class="form-select form-select-sm">
+                        <option value="500">500 m</option>
+                        <option value="1000" selected>1 km</option>
+                        <option value="2000">2 km</option>
+                    </select>
+                    <label for="coverageArea" class="visually-hidden">Area to analyse</label>
+                    <select id="coverageArea" class="form-select form-select-sm">
+                        <option value="">All of Dublin</option>
+                    </select>
+                </div>
+                <div class="d-flex gap-2 mb-2">
+                    <button id="coverageBtn" class="btn btn-outline-danger btn-sm flex-fill" type="button">Show gym deserts</button>
+                    <button id="coverageClearBtn" class="btn btn-outline-secondary btn-sm" type="button">Clear</button>
+                </div>
+                <p id="coverageStats" class="small mb-3" aria-live="polite"></p>
+
                 <button id="resetBtn" class="btn btn-secondary btn-sm w-100 mb-3" type="button">Show all gyms</button>
 
                 <!-- Results -->

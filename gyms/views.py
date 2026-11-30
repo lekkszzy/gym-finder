@@ -227,3 +227,38 @@ def gyms_along_route(request, pk):
         "total_found": len(results["features"]),
         "gyms": results,
     })
+
+@api_view(["GET"])
+def gym_coverage(request):
+    """
+    GET /api/gyms/coverage/?radius_m=1000&area=<id>
+    'Gym deserts': parts of Dublin (or one Area) with no gym within radius_m metres.
+    """
+    try:
+        radius_m = float(request.query_params.get("radius_m", 1000))
+    except (TypeError, ValueError):
+        return Response({"error": "radius_m must be a number."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not 100 <= radius_m <= 5000:
+        return Response({"error": "radius_m must be between 100 and 5000."}, status=status.HTTP_400_BAD_REQUEST)
+
+    area = None
+    area_param = request.query_params.get("area")
+    if area_param:
+        try:
+            area_id = int(area_param)
+        except ValueError:
+            return Response({"error": "area must be a whole number."}, status=status.HTTP_400_BAD_REQUEST)
+        area = get_object_or_404(Area, pk=area_id)   # 404 if the area doesn't exist
+
+    result = Gym.objects.coverage(radius_m, area.pk if area else None)
+    if result is None:
+        return Response({"error": "Not enough gyms to calculate coverage."}, status=status.HTTP_400_BAD_REQUEST)
+
+    return Response({
+        "study_area": area.name if area else "All of Dublin",
+        "radius_m": radius_m,
+        **result,
+    })
+    
+    
