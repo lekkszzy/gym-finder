@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 
 from django.contrib.gis.db import models
 from django.db import connection
@@ -60,6 +61,10 @@ class GymManager(models.Manager):
     
     
     
+    def with_distance(self, point):
+        """Annotate each gym with its distance from point (gym.distance.m gives metres)."""
+        return self.annotate(distance=DistanceFunction("location", point))
+
     def nearest(self,point, limit=15):
         """Used to find the nearest gym to a given point with a limit of 15 gyms"""
         return  self.filter(location__isnull=False).annotate(
@@ -162,3 +167,25 @@ class Route(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Visit(models.Model):
+    """
+    A check-in: a user confirmed they were at a gym.
+    Created through geofencing - the app notices the user is near a gym and asks
+    them to check in; the server re-checks the distance before saving.
+    """
+    CHECKIN_RADIUS_M = 100                  # must be this close to the gym to check in
+    CHECKIN_COOLDOWN = timedelta(hours=1)   # one check-in per gym per hour
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='visits')
+    gym = models.ForeignKey(Gym, on_delete=models.CASCADE, related_name='visits')
+    location = models.PointField(srid=4326)  # where the user was when they checked in
+    distance_m = models.FloatField()          # how far from the gym they were, in metres
+    visited_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-visited_at']
+
+    def __str__(self):
+        return f"{self.user.username} at {self.gym.name} ({self.visited_at:%Y-%m-%d %H:%M})"

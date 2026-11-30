@@ -2,7 +2,7 @@
 // Served by Django at /sw.js (not /static/) so its scope covers the whole site.
 // Bump CACHE_VERSION whenever this file's caching logic changes: old caches are then deleted.
 
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;   // offline page + home page
 const STATIC_CACHE = `static-${CACHE_VERSION}`; // CSS, JS, icons, CDN libraries
 const API_CACHE = `api-${CACHE_VERSION}`;       // last successful API responses
@@ -42,6 +42,9 @@ self.addEventListener('fetch', event => {
 
     // Admin and login pages must always be live
     if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/accounts')) return;
+
+    // Check-ins are personal and must be live, so never cache them
+    if (url.pathname.startsWith('/api/visits')) return;
 
     if (request.mode === 'navigate') {
         event.respondWith(networkFirstPage(request));

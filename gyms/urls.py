@@ -26,4 +26,8 @@ urlpatterns = [
     path('gyms/coverage/', views.gym_coverage, name='gym-coverage'),
     path('areas/<int:pk>/gyms/', views.gyms_in_area, name='area-gyms'),
     path('routes/<int:pk>/gyms/', views.gyms_along_route, name='route-gyms'),
+
+    # Check-ins (geofencing)
+    path('visits/', views.VisitListCreateView.as_view(), name='visit-list'),
+    path('visits/nearby/', views.nearby_gym, name='visit-nearby'),
 ]

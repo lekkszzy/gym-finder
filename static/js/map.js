@@ -7,7 +7,7 @@ const DEFAULT_ZOOM = 12;
 const map = L.map('map').setView(DUBLIN, DEFAULT_ZOOM);
 
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
+    attribution: '© OpenStreetMap contributors',
     maxZoom: 19,
     minZoom: 7
 }).addTo(map);
@@ -28,35 +28,20 @@ map.addLayer(clusterGroup);
 // ===== Load data =====
 async function initMap() {
     try {
-        gymsData = await fetchAllGyms();
+        const response = await fetch(GYMS_URL);
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const data = await response.json();   // GeoJSON FeatureCollection
+        gymsData = data.features;
+
         showGyms(gymsData);
+
     } catch (error) {
         console.error('Error fetching gyms:', error);
         showMessage('Failed to load gyms. Make sure the API is running.');
     }
-}
-
-// The gyms API is paginated (100 per page), so follow the "next" links until every page is loaded
-async function fetchAllGyms() {
-    const allFeatures = [];
-    let url = GYMS_URL;
-
-    while (url) {
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const data = await response.json();   // GeoJSON FeatureCollection (one page)
-        allFeatures.push(...data.features);
-        url = data.next ? toRelativeUrl(data.next) : null;
-    }
-    return allFeatures;
-}
-
-// DRF returns absolute "next" URLs; keep only the path so it always uses the page's own origin (https)
-function toRelativeUrl(absoluteUrl) {
-    const parsed = new URL(absoluteUrl, window.location.origin);
-    return parsed.pathname + parsed.search;
 }
 
 // ===== Markers (clustered) + results list =====
@@ -124,7 +109,7 @@ function createPopupContent(gym) {
     const hours = gym.is_24_hours_open
         ? 'Open 24/7'
         : (gym.opening_time && gym.closing_time
-            ? `${gym.opening_time.slice(0, 5)} &ndash; ${gym.closing_time.slice(0, 5)}`
+            ? `${gym.opening_time.slice(0, 5)} – ${gym.closing_time.slice(0, 5)}`
             : 'Hours not listed');
 
     const facilities = gym.facilities.length
@@ -144,7 +129,7 @@ function createPopupContent(gym) {
 }
 
 function formatPrice(price) {
-    return price ? `&euro;${Number(price).toFixed(2)} / month` : 'Price not listed';
+    return price ? `€${Number(price).toFixed(2)} / month` : 'Price not listed';
 }
 
 // Stops HTML in gym names etc. from being run in the page (XSS protection)
@@ -172,314 +157,9 @@ function showMessage(text) {
 
 // ===== Reset =====
 document.getElementById('resetBtn').addEventListener('click', function () {
+    map.setView(DUBLIN, DEFAULT_ZOOM);
     showMessage('');
-    clearSearchShapes();
-    resetShapeStyles();
-    document.getElementById('areaSelect').value = '';
-    document.getElementById('routeSelect').value = '';
-    if (searchMarker) {
-        map.removeLayer(searchMarker);
-        searchMarker = null;
-    }
-    searchPoint = null;
-    clearCoverage();
     showGyms(gymsData);
-    map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
 });
 
-// ===== Search point (my location or a click on the map) =====
-let searchPoint = null;     // {lat, lng}
-let searchMarker = null;    // blue dot showing the search point
-let radiusCircle = null;    // circle drawn for radius searches
-
-function setSearchPoint(lat, lng, label) {
-    searchPoint = { lat, lng };
-
-    if (searchMarker) map.removeLayer(searchMarker);
-    searchMarker = L.circleMarker([lat, lng], {
-        radius: 9,
-        fillColor: '#dc3545',
-        color: '#ffffff',
-        weight: 3,
-        fillOpacity: 1
-    }).addTo(map).bindTooltip(label, { permanent: false });
-
-    showMessage('');
-}
-
-// Click anywhere on the map to set the search point
-map.on('click', e => {
-    setSearchPoint(e.latlng.lat, e.latlng.lng, 'Search point');
-});
-
-// "Use my location" uses the browser's Geolocation API (via Leaflet)
-document.getElementById('locateBtn').addEventListener('click', () => {
-    showMessage('Finding your location...');
-    map.locate({ setView: true, maxZoom: 14 });
-});
-
-map.on('locationfound', e => {
-    setSearchPoint(e.latlng.lat, e.latlng.lng, 'You are here');
-});
-
-map.on('locationerror', () => {
-    showMessage('Could not get your location. Click on the map instead.');
-});
-
-// ===== Radius slider label =====
-const radiusInput = document.getElementById('radius');
-radiusInput.addEventListener('input', () => {
-    document.getElementById('radiusValue').textContent = radiusInput.value;
-});
-
-// ===== Calling the spatial API =====
-async function fetchGyms(url) {
-    try {
-        const response = await fetch(url);
-        const data = await response.json();
-
-        if (!response.ok) {
-            // The API sends {"error": "..."} for bad input (400)
-            showMessage(data.error || `Request failed (status ${response.status})`);
-            return null;
-        }
-        return data;
-    } catch (error) {
-        console.error('Search failed:', error);
-        showMessage('Search failed. Make sure the API is running.');
-        return null;
-    }
-}
-
-function clearSearchShapes() {
-    if (radiusCircle) {
-        map.removeLayer(radiusCircle);
-        radiusCircle = null;
-    }
-}
-
-function needSearchPoint() {
-    if (!searchPoint) {
-        showMessage('Click on the map or use your location first.');
-        return true;
-    }
-    return false;
-}
-
-// Nearest gyms -> GET /api/gyms/nearest/
-document.getElementById('nearestBtn').addEventListener('click', async () => {
-    if (needSearchPoint()) return;
-    clearSearchShapes();
-
-    const params = new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, limit: 5 });
-    const data = await fetchGyms(`/api/gyms/nearest/?${params}`);
-    if (!data) return;
-
-    showGyms(data.gyms.features);
-    fitToResults(data.gyms.features);
-});
-
-// Gyms within radius -> GET /api/gyms/within-radius/
-document.getElementById('radiusBtn').addEventListener('click', async () => {
-    if (needSearchPoint()) return;
-    clearSearchShapes();
-
-    const radiusKm = Number(radiusInput.value);
-    const params = new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, radius_km: radiusKm });
-    const data = await fetchGyms(`/api/gyms/within-radius/?${params}`);
-    if (!data) return;
-
-    // Draw the search circle (Leaflet circle radius is in metres)
-    radiusCircle = L.circle([searchPoint.lat, searchPoint.lng], {
-        radius: radiusKm * 1000,
-        color: '#0d6efd',
-        fillOpacity: 0.08
-    }).addTo(map);
-    map.fitBounds(radiusCircle.getBounds());
-
-    showGyms(data.gyms.features);
-    if (data.gyms.features.length === 0) showMessage(`No gyms within ${radiusKm} km.`);
-});
-
-// Zoom the map to show all results
-function fitToResults(features) {
-    if (features.length === 0) return;
-    const points = features.map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
-    if (searchPoint) points.push([searchPoint.lat, searchPoint.lng]);
-    map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
-}
-
-// ===== Areas (polygons) and routes (lines) =====
-const areaLayer = L.featureGroup().addTo(map);    // all area polygons
-const routeLayer = L.featureGroup().addTo(map);   // all route lines
-let areaShapes = {};    // area id -> polygon
-let routeShapes = {};   // route id -> line
-
-const AREA_STYLE = { color: '#6f42c1', weight: 2, fillOpacity: 0.08 };
-const AREA_HIGHLIGHT = { color: '#6f42c1', weight: 4, fillOpacity: 0.25 };
-const ROUTE_STYLE = { color: '#fd7e14', weight: 4, opacity: 0.6 };
-const ROUTE_HIGHLIGHT = { color: '#fd7e14', weight: 7, opacity: 1 };
-
-// Layer control so users can switch each layer on and off
-const layerControl = L.control.layers(null, {
-    'Gyms': clusterGroup,
-    'Areas': areaLayer,
-    'Routes': routeLayer
-}, { position: 'topright' }).addTo(map);
-
-async function loadAreasAndRoutes() {
-    const [areas, routes] = await Promise.all([fetchGyms('/api/areas/'), fetchGyms('/api/routes/')]);
-    const areaSelect = document.getElementById('areaSelect');
-    const routeSelect = document.getElementById('routeSelect');
-
-    if (areas) {
-        L.geoJSON(areas, {
-            style: AREA_STYLE,
-            onEachFeature: (feature, layer) => {
-                areaShapes[feature.id] = layer;
-                layer.bindTooltip(feature.properties.name);
-                areaSelect.add(new Option(feature.properties.name, feature.id));
-                coverageArea.add(new Option(feature.properties.name, feature.id));
-            }
-        }).eachLayer(layer => areaLayer.addLayer(layer));
-    }
-
-    if (routes) {
-        L.geoJSON(routes, {
-            style: ROUTE_STYLE,
-            onEachFeature: (feature, layer) => {
-                routeShapes[feature.id] = layer;
-                layer.bindTooltip(`${feature.properties.name} (by ${feature.properties.owner})`);
-                routeSelect.add(new Option(feature.properties.name, feature.id));
-            }
-        }).eachLayer(layer => routeLayer.addLayer(layer));
-    }
-}
-
-function resetShapeStyles() {
-    Object.values(areaShapes).forEach(s => s.setStyle(AREA_STYLE));
-    Object.values(routeShapes).forEach(s => s.setStyle(ROUTE_STYLE));
-}
-
-// Gyms in an area -> GET /api/areas/<id>/gyms/
-async function searchArea(areaId) {
-    if (!areaId) return;
-    clearSearchShapes();
-    resetShapeStyles();
-    document.getElementById('routeSelect').value = '';
-
-    const data = await fetchGyms(`/api/areas/${areaId}/gyms/`);
-    if (!data) return;
-
-    const shape = areaShapes[areaId];
-    shape.setStyle(AREA_HIGHLIGHT);
-    map.fitBounds(shape.getBounds(), { padding: [30, 30] });
-
-    showGyms(data.gyms.features);
-    showMessage(data.total_found === 0 ? `No gyms in ${data.area}.` : '');
-}
-
-// Gyms along a route -> GET /api/routes/<id>/gyms/?buffer_m=
-async function searchRoute(routeId) {
-    if (!routeId) return;
-    clearSearchShapes();
-    resetShapeStyles();
-    document.getElementById('areaSelect').value = '';
-
-    const bufferM = Number(document.getElementById('buffer').value);
-    const params = new URLSearchParams({ buffer_m: bufferM });
-    const data = await fetchGyms(`/api/routes/${routeId}/gyms/?${params}`);
-    if (!data) return;
-
-    const shape = routeShapes[routeId];
-    shape.setStyle(ROUTE_HIGHLIGHT);
-    shape.bringToFront();
-    map.fitBounds(shape.getBounds(), { padding: [40, 40] });
-
-    showGyms(data.gyms.features);
-    showMessage(data.total_found === 0 ? `No gyms within ${bufferM} m of this route.` : '');
-}
-
-document.getElementById('areaSelect').addEventListener('change', e => searchArea(e.target.value));
-document.getElementById('routeSelect').addEventListener('change', e => searchRoute(e.target.value));
-// Re-run the route search when the distance changes
-document.getElementById('buffer').addEventListener('change', () => {
-    searchRoute(document.getElementById('routeSelect').value);
-});
-
-// ===== Coverage analysis: "gym deserts" -> GET /api/gyms/coverage/ =====
-const coverageRadius = document.getElementById('coverageRadius');
-const coverageArea = document.getElementById('coverageArea');
-const coverageStats = document.getElementById('coverageStats');
-
-const coverageLayer = L.featureGroup().addTo(map);
-layerControl.addOverlay(coverageLayer, 'Gym deserts');
-
-const GAP_STYLE = { color: '#dc3545', weight: 1, fillColor: '#dc3545', fillOpacity: 0.35 };
-const COVERED_STYLE = { stroke: false, fillColor: '#198754', fillOpacity: 0.12 };
-
-async function showCoverage() {
-    const radiusM = Number(coverageRadius.value);
-    const params = new URLSearchParams({ radius_m: radiusM });
-    if (coverageArea.value) params.set('area', coverageArea.value);
-
-    coverageStats.textContent = 'Calculating...';
-    const data = await fetchGyms(`/api/gyms/coverage/?${params}`);
-    if (!data) {
-        coverageStats.textContent = '';
-        return;
-    }
-
-    coverageLayer.clearLayers();
-    // Green = within walking distance of a gym, red = gym desert
-    if (data.covered) {
-        L.geoJSON(data.covered, { style: COVERED_STYLE, interactive: false }).addTo(coverageLayer);
-    }
-    if (data.gaps) {
-        L.geoJSON(data.gaps, { style: GAP_STYLE })
-            .bindTooltip(`No gym within ${formatDistance(radiusM)}`, { sticky: true })
-            .addTo(coverageLayer);
-    }
-    if (coverageLayer.getLayers().length) {
-        map.fitBounds(coverageLayer.getBounds(), { padding: [20, 20] });
-    }
-
-    coverageStats.innerHTML = `
-        <strong>${data.coverage_percent}%</strong> of ${escapeHtml(data.study_area)} is within
-        ${formatDistance(radiusM)} of a gym.<br>
-        Gym deserts: <strong>${data.gap_km2} km²</strong> of ${data.area_km2} km².
-    `;
-}
-
-function clearCoverage() {
-    coverageLayer.clearLayers();
-    coverageStats.textContent = '';
-}
-
-function formatDistance(metres) {
-    return metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
-}
-
-document.getElementById('coverageBtn').addEventListener('click', showCoverage);
-document.getElementById('coverageClearBtn').addEventListener('click', clearCoverage);
-
-// ===== Offline banner =====
-// navigator.onLine is false when the device has no network connection
-function updateOnlineStatus() {
-    document.getElementById('offlineBanner').classList.toggle('d-none', navigator.onLine);
-}
-window.addEventListener('online', updateOnlineStatus);
-window.addEventListener('offline', updateOnlineStatus);
-
-// ===== Service worker (PWA offline support) =====
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js')
-            .catch(error => console.error('Service worker registration failed:', error));
-    });
-}
-
-// ===== Start =====
-updateOnlineStatus();
-loadAreasAndRoutes();
 initMap();

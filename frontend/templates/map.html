@@ -12,6 +12,8 @@
     <link rel="manifest" href="{% static 'manifest.webmanifest' %}">
     <meta name="theme-color" content="#212529">
     <meta name="description" content="Find gyms near you in Dublin by distance, area or route.">
+    <!-- CSRF token for POST requests from map.js (Django rejects POSTs without it) -->
+    <meta name="csrf-token" content="{{ csrf_token }}">
 
     <!-- iOS support (Safari ignores parts of the manifest) -->
     <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
@@ -36,7 +38,7 @@
     <!-- Custom Styles -->
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
 </head>
-<body>
+<body data-authenticated="{{ user.is_authenticated|yesno:'true,false' }}">
     <!-- Navbar -->
     <nav class="navbar navbar-dark bg-dark px-3">
         <span class="navbar-brand mb-0 h1">Dublin Gym Finder</span>
@@ -109,6 +111,18 @@
                 </div>
                 <p id="coverageStats" class="small mb-3" aria-live="polite"></p>
 
+                <!-- Gym check-ins (geofencing) -->
+                <h2 class="h6">Gym check-ins</h2>
+                {% if user.is_authenticated %}
+                    <p class="small text-muted mb-2">Get a check-in prompt when you arrive at a gym.</p>
+                    <button id="geofenceBtn" class="btn btn-outline-success btn-sm w-100 mb-2" type="button" aria-pressed="false">Start check-in tracking</button>
+                    <p id="geofenceStatus" class="small mb-2" aria-live="polite"></p>
+                    <h3 class="small text-muted mb-1">My recent visits</h3>
+                    <ul id="visitList" class="list-group list-group-flush small mb-3"></ul>
+                {% else %}
+                    <p class="small text-muted mb-3"><a href="{% url 'login' %}?next=/">Log in</a> to check in at gyms you visit.</p>
+                {% endif %}
+
                 <button id="resetBtn" class="btn btn-secondary btn-sm w-100 mb-3" type="button">Show all gyms</button>
 
                 <!-- Results -->
@@ -128,6 +142,20 @@
     <div id="offlineBanner" class="alert alert-warning position-fixed bottom-0 start-50 translate-middle-x mb-3 py-2 px-3 small shadow d-none"
          role="status" style="z-index: 1100;">
         You're offline. Showing saved gyms and map tiles.
+    </div>
+
+    <!-- Check-in prompt: shown by map.js when you are within range of a gym -->
+    <div class="toast-container position-fixed end-0 p-3" style="top: 56px; z-index: 1100;">
+        <div id="checkinToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
+            <div class="toast-header">
+                <strong class="me-auto">You're at a gym</strong>
+                <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+            <div class="toast-body">
+                <p id="checkinToastText" class="mb-2"></p>
+                <button id="checkinConfirmBtn" class="btn btn-success btn-sm" type="button">Check in</button>
+            </div>
+        </div>
     </div>
 
     <!-- Bootstrap JS -->

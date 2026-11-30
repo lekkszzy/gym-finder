@@ -1,13 +1,16 @@
 from django.contrib.gis.geos import Point
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, status
-from rest_framework.decorators import api_view
-from rest_framework.permissions import IsAuthenticatedOrReadOnly, IsAdminUser
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly, IsAdminUser
 from rest_framework.response import Response
 from rest_framework_gis.pagination import GeoJsonPagination
 
-from .models import Gym, Area, Route, Facility
-from .serializers import GymSerializer, AreaSerializer, RouteSerializer, FacilitySerializer
+from .models import Gym, Area, Route, Facility, Visit
+from .serializers import (
+    GymSerializer, AreaSerializer, RouteSerializer, FacilitySerializer, VisitSerializer, CheckInSerializer,
+)
 from .permissions import IsOwnerOrReadOnly, ReadOnly
 
 class GymListCreateView(generics.ListCreateAPIView):
@@ -260,5 +263,67 @@ def gym_coverage(request):
         "radius_m": radius_m,
         **result,
     })
-    
-    
+
+
+class VisitListCreateView(generics.ListCreateAPIView):
+    """
+    GET  /api/visits/  -> the logged-in user's check-ins, newest first
+    POST /api/visits/  -> check in at a gym: {"gym_id": 5, "lat": 53.35, "lng": -6.26}
+    """
+    serializer_class = VisitSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        # Users only ever see their own visits
+        return self.request.user.visits.select_related('gym')
+
+    def create(self, request, *args, **kwargs):
+        checkin = CheckInSerializer(data=request.data)
+        checkin.is_valid(raise_exception=True)   # 400 with field errors if input is invalid
+        data = checkin.validated_data
+
+        user_point = Point(data["lng"], data["lat"], srid=4326)
+        gym = get_object_or_404(Gym.objects.with_distance(user_point), pk=data["gym_id"])
+        distance_m = gym.distance.m
+
+        # Never trust the browser: re-check the distance on the server with PostGIS
+        if distance_m > Visit.CHECKIN_RADIUS_M:
+            return Response(
+                {"error": f"You are {round(distance_m)} m from {gym.name}. "
+                          f"Get within {Visit.CHECKIN_RADIUS_M} m to check in."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        recently_visited = request.user.visits.filter(
+            gym=gym, visited_at__gte=timezone.now() - Visit.CHECKIN_COOLDOWN
+        ).exists()
+        if recently_visited:
+            return Response(
+                {"error": f"You already checked in at {gym.name} in the last hour."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        visit = Visit.objects.create(user=request.user, gym=gym, location=user_point, distance_m=distance_m)
+        return Response(VisitSerializer(visit).data, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def nearby_gym(request):
+    """
+    GET /api/visits/nearby/?lat=53.35&lng=-6.26
+    Geofence check: the closest gym if it is within check-in range, otherwise null.
+    """
+    parameters, error = parse_search_parameters(request.query_params)
+    if error:
+        return error
+
+    lat, lng, _ = parameters
+    closest = list(Gym.objects.nearest(Point(lng, lat, srid=4326), limit=1))
+    gym = closest[0] if closest else None
+    in_range = gym is not None and gym.distance.m <= Visit.CHECKIN_RADIUS_M
+
+    return Response({
+        "checkin_radius_m": Visit.CHECKIN_RADIUS_M,
+        "gym": {"id": gym.id, "name": gym.name, "distance_m": round(gym.distance.m)} if in_range else None,
+    })
