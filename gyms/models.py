@@ -2,52 +2,39 @@ import json
 from datetime import timedelta
 
 from django.contrib.gis.db import models
-from django.db import connection
 from django.core.validators import MinValueValidator
 from django.contrib.gis.measure import Distance
-from django.contrib.gis.db.models.functions import Distance as DistanceFunction
+from django.contrib.gis.db.models import Collect, Union
+from django.contrib.gis.db.models.functions import Distance as DistanceFunction, GeoFunc, Transform
+from django.contrib.gis.geos import GEOSGeometry
+from django.db.models import Value
 from django.contrib.auth.models import User
 
 
-# Gym coverage ("gym deserts") analysis, done entirely inside PostGIS.
-# Raw SQL is used because Django's ORM has no ST_Buffer/ST_ConcaveHull functions.
-# All user input is passed as query parameters (%(name)s), never formatted into the string,
-# so the query is safe from SQL injection.
-#
-# Steps:
-#   1. gyms    - every gym projected to Irish Transverse Mercator (EPSG:2157) so distances are in metres
-#   2. study   - the area being analysed: a chosen Area polygon, or the concave hull around all gyms
-#   3. covered - a circle of radius_m round each gym near the study area, merged into one shape (ST_Union)
-#   4. result  - study area minus covered area = gaps; also the areas (m2) and GeoJSON for the map
-COVERAGE_SQL = """
-WITH gyms AS (
-    SELECT ST_Transform(location, 2157) AS geom
-    FROM gyms_gym
-),
-study AS (
-    SELECT CASE
-        WHEN %(area_id)s::integer IS NULL
-            THEN (SELECT ST_ConcaveHull(ST_Collect(geom), 0.2) FROM gyms)
-        ELSE (SELECT ST_Transform(boundary, 2157) FROM gyms_area WHERE id = %(area_id)s::integer)
-    END AS geom
-),
-covered AS (
-    SELECT ST_Union(ST_Buffer(g.geom, %(radius)s)) AS geom
-    FROM gyms g, study s
-    WHERE ST_DWithin(g.geom, s.geom, %(radius)s)
-)
-SELECT
-    ST_Area(s.geom) AS study_m2,
-    COALESCE(ST_Area(gap.geom), 0) AS gap_m2,
-    ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(gap.geom, 10), 4326), 6) AS gap_geojson,
-    ST_AsGeoJSON(ST_Transform(ST_SimplifyPreserveTopology(cov.geom, 10), 4326), 6) AS covered_geojson
-FROM study s
-CROSS JOIN LATERAL (
-    SELECT COALESCE(geom, ST_GeomFromText('POLYGON EMPTY', 2157)) AS geom FROM covered
-) c
-CROSS JOIN LATERAL (SELECT ST_CollectionExtract(ST_Difference(s.geom, c.geom), 3) AS geom) gap
-CROSS JOIN LATERAL (SELECT ST_CollectionExtract(ST_Intersection(s.geom, c.geom), 3) AS geom) cov;
-"""
+# Irish Transverse Mercator: a projection measured in metres and accurate for Ireland.
+# Buffers and areas are calculated in it so that "1000" means 1000 metres, not degrees.
+ITM_SRID = 2157
+ITM_GEOMETRY = models.GeometryField(srid=ITM_SRID)   # output type for the custom functions below
+
+
+class Buffer(GeoFunc):
+    """PostGIS ST_Buffer(geometry, distance). GeoDjango has no built-in Buffer function."""
+    function = "ST_Buffer"
+
+
+class ConcaveHull(GeoFunc):
+    """PostGIS ST_ConcaveHull(geometry, target): a 'shrink-wrapped' outline around points."""
+    function = "ST_ConcaveHull"
+
+
+def to_geojson(geometry):
+    """
+    Simplify (10 m tolerance) and convert an ITM geometry to a WGS84 GeoJSON dict for Leaflet.
+    Coordinates are rounded to 6 decimal places (about 10 cm) to keep the response small.
+    """
+    simplified = geometry.simplify(10, preserve_topology=True)
+    wgs84 = simplified.transform(4326, clone=True)
+    return json.loads(wgs84.geojson, parse_float=lambda number: round(float(number), 6))
 
 
 class GymManager(models.Manager):
@@ -80,26 +67,44 @@ class GymManager(models.Manager):
         """This function is used to find the gyms within a given area."""
         return self.filter(location__within=area.boundary)
     
-    def coverage(self, radius_m, area_id=None):
+    def coverage(self, radius_m, area=None):
         """
         Find the parts of a study area with no gym within radius_m metres ("gym deserts").
-        Uses the given Area (by id), or the concave hull around all gyms when area_id is None.
+
+        The study area is the given Area, or a concave hull around all gyms if area is None.
+        Steps (heavy work done in PostGIS, the final overlay with GEOS):
+          1. study   - the area being analysed, projected to ITM (metres)
+          2. covered - ST_Union of a radius_m buffer round every gym near the study area
+          3. gaps    - study minus covered; plus areas and GeoJSON for the map
         Returns a dict of stats + GeoJSON geometries, or None if the study area has no size
         (e.g. fewer than 3 gyms, so no hull can be drawn).
         """
-        with connection.cursor() as cursor:
-            cursor.execute(COVERAGE_SQL, {"radius": radius_m, "area_id": area_id})
-            study_m2, gap_m2, gap_geojson, covered_geojson = cursor.fetchone()
+        if area is not None:
+            study = area.boundary.transform(ITM_SRID, clone=True)
+        else:
+            study = self.aggregate(
+                hull=ConcaveHull(Collect(Transform("location", ITM_SRID)), Value(0.2), output_field=ITM_GEOMETRY)
+            )["hull"]
 
-        if not study_m2:
+        if study is None or study.area == 0:
             return None
 
+        covered = (
+            self.annotate(itm_location=Transform("location", ITM_SRID))
+            .filter(itm_location__dwithin=(study, radius_m))   # only gyms that can reach the study area
+            .aggregate(covered=Union(Buffer("itm_location", Value(radius_m), output_field=ITM_GEOMETRY)))["covered"]
+        ) or GEOSGeometry("POLYGON EMPTY", srid=ITM_SRID)
+
+        gaps = study.difference(covered)
+        covered_part = study.intersection(covered)
+        coverage_percent = 100 * (1 - gaps.area / study.area)
+
         return {
-            "area_km2": round(study_m2 / 1_000_000, 2),
-            "gap_km2": round(gap_m2 / 1_000_000, 2),
-            "coverage_percent": round(100 * (1 - gap_m2 / study_m2), 1),
-            "gaps": json.loads(gap_geojson) if gap_m2 > 0 and gap_geojson else None,
-            "covered": json.loads(covered_geojson) if gap_m2 < study_m2 and covered_geojson else None,
+            "area_km2": round(study.area / 1_000_000, 2),
+            "gap_km2": round(gaps.area / 1_000_000, 2),
+            "coverage_percent": round(coverage_percent, 1),
+            "gaps": to_geojson(gaps) if not gaps.empty else None,
+            "covered": to_geojson(covered_part) if not covered_part.empty else None,
         }
 
     def along_route(self, route, buffer_m=500):

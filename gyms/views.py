@@ -254,7 +254,7 @@ def gym_coverage(request):
             return Response({"error": "area must be a whole number."}, status=status.HTTP_400_BAD_REQUEST)
         area = get_object_or_404(Area, pk=area_id)   # 404 if the area doesn't exist
 
-    result = Gym.objects.coverage(radius_m, area.pk if area else None)
+    result = Gym.objects.coverage(radius_m, area)
     if result is None:
         return Response({"error": "Not enough gyms to calculate coverage."}, status=status.HTTP_400_BAD_REQUEST)
 
