@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <!-- Send Referer to tile servers (OSM blocks requests without it) -->
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>Dublin Gym Finder</title>
@@ -40,12 +40,19 @@
 </head>
 <body data-authenticated="{{ user.is_authenticated|yesno:'true,false' }}">
     <!-- Navbar -->
-    <nav class="navbar navbar-dark bg-dark px-3">
-        <span class="navbar-brand mb-0 h1">Dublin Gym Finder</span>
+    <nav class="navbar navbar-dark bg-dark px-3 flex-nowrap">
+        <div class="d-flex align-items-center gap-2">
+            <!-- Phones only: opens the slide-out search panel -->
+            <button id="sidebarToggle" class="btn btn-outline-light btn-sm d-md-none" type="button"
+                    data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar">
+                &#9776; Search
+            </button>
+            <span class="navbar-brand mb-0 h1"><span class="d-none d-sm-inline">Dublin </span>Gym Finder</span>
+        </div>
         {% if user.is_authenticated %}
             <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center gap-2 mb-0">
                 {% csrf_token %}
-                <span class="navbar-text text-light">{{ user.username }}</span>
+                <span class="navbar-text text-light d-none d-sm-inline">{{ user.username }}</span>
                 <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
             </form>
         {% else %}
@@ -56,10 +63,14 @@
         {% endif %}
     </nav>
 
-    <div class="container-fluid">
-        <div class="row">
-            <!-- Sidebar -->
-            <aside class="col-md-4 col-lg-3 sidebar p-3" aria-label="Search controls">
+    <div class="app-body">
+        <!-- Search panel: a fixed sidebar on tablets/desktops, a slide-out panel on phones (Bootstrap offcanvas-md) -->
+        <aside id="sidebar" class="offcanvas-md offcanvas-start sidebar" tabindex="-1" aria-labelledby="sidebarTitle">
+            <div class="offcanvas-header d-md-none">
+                <h2 id="sidebarTitle" class="offcanvas-title h5">Search gyms</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
+            </div>
+            <div class="offcanvas-body d-block p-3">
 
                 <!-- Near me -->
                 <h2 class="h6">Near me</h2>
@@ -129,13 +140,13 @@
                 <h2 class="h6">Results <span id="resultCount" class="badge bg-secondary">0</span></h2>
                 <div id="message" class="small text-danger mb-2" role="alert"></div>
                 <ul id="results" class="list-group list-group-flush small"></ul>
-            </aside>
+            </div>
+        </aside>
 
-            <!-- Map -->
-            <main class="col-md-8 col-lg-9 p-0">
-                <div id="map" role="region" aria-label="Map of gyms"></div>
-            </main>
-        </div>
+        <!-- Map fills the rest of the screen -->
+        <main class="map-area">
+            <div id="map" role="region" aria-label="Map of gyms"></div>
+        </main>
     </div>
 
     <!-- Offline banner: shown by map.js when the device loses its connection -->
@@ -145,7 +156,7 @@
     </div>
 
     <!-- Check-in prompt: shown by map.js when you are within range of a gym -->
-    <div class="toast-container position-fixed end-0 p-3" style="top: 56px; z-index: 1100;">
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
         <div id="checkinToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
             <div class="toast-header">
                 <strong class="me-auto">You're at a gym</strong>

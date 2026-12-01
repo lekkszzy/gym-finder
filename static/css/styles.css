@@ -1,15 +1,64 @@
+/* ===== Layout: navbar on top, then search panel + map filling the rest of the screen ===== */
+html,
+body {
+    height: 100%;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+}
+
+.navbar {
+    flex-shrink: 0;
+    /* Keep the navbar below the iPhone notch/status bar when installed as an app */
+    padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.app-body {
+    flex: 1;
+    display: flex;
+    min-height: 0;          /* lets the sidebar scroll instead of stretching the page */
+}
+
+.map-area {
+    flex: 1;
+    position: relative;
+}
+
 #map {
-    height: calc(100vh - 56px);
+    position: absolute;
+    inset: 0;               /* fill .map-area completely */
 }
 
-.sidebar {
-    height: calc(100vh - 56px);
-    overflow-y: auto;
-    background: #f8f9fa;
+/* ===== Tablets and desktops: fixed-width scrolling sidebar on the left ===== */
+@media (min-width: 768px) {
+    .sidebar {
+        width: 340px;
+        flex-shrink: 0;
+        overflow-y: auto;
+        border-right: 1px solid #dee2e6;
+        background-color: #f8f9fa !important;   /* Bootstrap makes offcanvas-md transparent on wide screens */
+    }
 }
 
-/* On phones: sidebar stacks above the map */
-@media (max-width: 767px) {
-    .sidebar { height: auto; }
-    #map { height: 60vh; }
+/* ===== Phones: the sidebar becomes a slide-out panel, the map gets the whole screen ===== */
+@media (max-width: 767.98px) {
+    .sidebar {
+        --bs-offcanvas-width: min(88vw, 360px);
+        background-color: #f8f9fa;
+    }
+
+    /* Bigger touch targets (about 44px, the recommended minimum for fingers) */
+    .sidebar .btn-sm,
+    .sidebar .form-select-sm,
+    .sidebar .form-control-sm {
+        min-height: 44px;
+        font-size: 1rem;
+    }
+
+    .sidebar .list-group-item {
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
+    }
 }

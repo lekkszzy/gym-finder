@@ -12,6 +12,16 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     minZoom: 7
 }).addTo(map);
 
+// ===== Mobile: close the slide-out search panel after an action so the result is visible on the map =====
+const sidebarEl = document.getElementById('sidebar');
+const isPhoneLayout = window.matchMedia('(max-width: 767.98px)');
+
+function closeSidebarOnMobile() {
+    if (isPhoneLayout.matches) {
+        bootstrap.Offcanvas.getOrCreateInstance(sidebarEl).hide();
+    }
+}
+
 // ===== State =====
 let gymsData = [];   // GeoJSON features from the API
 let markers = {};    // gym id -> marker
@@ -155,14 +165,20 @@ function escapeHtml(text) {
 }
 
 // ===== Navigate to gym (works with clusters) =====
+// Note: MarkerCluster's zoomToShowLayer() callback never fires for circle markers (it waits for an
+// <img> icon), so zoom in far enough to break up the clusters ourselves, then open the popup.
 function goToGym(gymId) {
     const marker = markers[gymId];
     if (!marker) return;
+    closeSidebarOnMobile();
 
-    clusterGroup.zoomToShowLayer(marker, () => {
-        map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15));
+    map.once('moveend', () => {
+        // Two gyms at exactly the same spot stay clustered even fully zoomed in, so fan them out
+        const parent = clusterGroup.getVisibleParent(marker);
+        if (parent && parent !== marker) parent.spiderfy();
         marker.openPopup();
     });
+    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 18));
 }
 
 // ===== Messages (instead of alert) =====
@@ -185,6 +201,7 @@ document.getElementById('resetBtn').addEventListener('click', function () {
     clearCoverage();
     showGyms(gymsData);
     map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
+    closeSidebarOnMobile();
 });
 
 // ===== Search point (my location or a click on the map) =====
@@ -216,6 +233,7 @@ map.on('click', e => {
 document.getElementById('locateBtn').addEventListener('click', () => {
     showMessage('Finding your location...');
     map.locate({ setView: true, maxZoom: 14 });
+    closeSidebarOnMobile();
 });
 
 map.on('locationfound', e => {
@@ -277,6 +295,7 @@ document.getElementById('nearestBtn').addEventListener('click', async () => {
 
     showGyms(data.gyms.features);
     fitToResults(data.gyms.features);
+    closeSidebarOnMobile();
 });
 
 // Gyms within radius -> GET /api/gyms/within-radius/
@@ -299,6 +318,7 @@ document.getElementById('radiusBtn').addEventListener('click', async () => {
 
     showGyms(data.gyms.features);
     if (data.gyms.features.length === 0) showMessage(`No gyms within ${radiusKm} km.`);
+    closeSidebarOnMobile();
 });
 
 // Zoom the map to show all results
@@ -377,6 +397,7 @@ async function searchArea(areaId) {
 
     showGyms(data.gyms.features);
     showMessage(data.total_found === 0 ? `No gyms in ${data.area}.` : '');
+    closeSidebarOnMobile();
 }
 
 // Gyms along a route -> GET /api/routes/<id>/gyms/?buffer_m=
@@ -398,6 +419,7 @@ async function searchRoute(routeId) {
 
     showGyms(data.gyms.features);
     showMessage(data.total_found === 0 ? `No gyms within ${bufferM} m of this route.` : '');
+    closeSidebarOnMobile();
 }
 
 document.getElementById('areaSelect').addEventListener('change', e => searchArea(e.target.value));
@@ -443,6 +465,7 @@ async function showCoverage() {
     if (coverageLayer.getLayers().length) {
         map.fitBounds(coverageLayer.getBounds(), { padding: [20, 20] });
     }
+    closeSidebarOnMobile();
 
     coverageStats.innerHTML = `
         <strong>${data.coverage_percent}%</strong> of ${escapeHtml(data.study_area)} is within
