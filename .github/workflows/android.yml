@@ -32,11 +32,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Set up the Android SDK
+      - name: Set up the Android SDK (platform + build tools that cordova-android 15 requires)
         uses: android-actions/setup-android@v3
-
-      - name: Install the Android platform and build tools that cordova-android 15 requires
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        with:
+          # The action's default list includes the old "tools" package, which Google has removed
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
