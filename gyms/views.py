@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnl
 from rest_framework.response import Response
 from rest_framework_gis.pagination import GeoJsonPagination
 
+from .filters import GymFilter
 from .models import Gym, Area, Route, Facility, Visit
 from .serializers import (
     GymSerializer, AreaSerializer, RouteSerializer, FacilitySerializer, VisitSerializer, CheckInSerializer,
@@ -20,6 +21,7 @@ class GymListCreateView(generics.ListCreateAPIView):
     queryset = Gym.objects.all()
     serializer_class = GymSerializer
     permission_classes = [IsAdminUser | ReadOnly]
+    filterset_class = GymFilter   # ?open_24_7, ?open_now, ?max_price, ?facilities
     search_fields = ['name', 'address', 'facilities__name']
     ordering_fields = ['name', 'monthly_price']
     ordering = ['name']
@@ -104,6 +106,20 @@ class RouteDetailView(generics.RetrieveUpdateDestroyAPIView):
     
     
     
+def filter_gyms(request):
+    """
+    Apply the attribute filters (?open_24_7, ?open_now, ?max_price, ?facilities) to all gyms.
+    Returns (queryset, None), or (None, 400 error response) if a filter value is invalid.
+    """
+    gym_filter = GymFilter(request.query_params, queryset=Gym.objects.all())
+    if not gym_filter.is_valid():
+        return None, Response(
+            {"error": "Invalid filter value.", "details": gym_filter.errors},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return gym_filter.qs, None
+
+
 def parse_search_parameters(data, include_radius=False):
     """
     Validate lat, lng (and radius_km if include_radius is True) from the request.
@@ -160,9 +176,12 @@ def nearest_gyms(request):
     if not 1 <= limit <= 50:
         return Response({"error": "limit must be between 1 and 50."}, status=status.HTTP_400_BAD_REQUEST)
 
-    search_point = Point(lng, lat, srid=4326)
+    gyms, error = filter_gyms(request)
+    if error:
+        return error
 
-    gyms = Gym.objects.nearest(search_point, limit)
+    search_point = Point(lng, lat, srid=4326)
+    gyms = gyms.nearest(search_point, limit)
     results = GymSerializer(gyms, many=True).data
 
     return Response({
@@ -179,9 +198,12 @@ def gyms_within_radius(request):
         return error
 
     lat, lng, radius_km = parameters
-    search_point = Point(lng, lat, srid=4326)
+    gyms, error = filter_gyms(request)
+    if error:
+        return error
 
-    gyms = Gym.objects.within_radius(search_point, radius_km)
+    search_point = Point(lng, lat, srid=4326)
+    gyms = gyms.within_radius(search_point, radius_km)
     results = GymSerializer(gyms, many=True).data
 
     return Response({
@@ -197,7 +219,11 @@ def gyms_in_area(request, pk):
     """GET /api/areas/<pk>/gyms/"""
     area = get_object_or_404(Area, pk=pk)    # returns a 404 if the area doesn't exist
 
-    gyms = Gym.objects.in_area(area)                              
+    gyms, error = filter_gyms(request)
+    if error:
+        return error
+
+    gyms = gyms.in_area(area)
     results = GymSerializer(gyms, many=True).data                          
 
     return Response({
@@ -221,7 +247,11 @@ def gyms_along_route(request, pk):
     if not 0 < buffer_m <= 5000:
         return Response({"error": "buffer_m must be greater than 0 and no more than 5000."}, status=status.HTTP_400_BAD_REQUEST)
 
-    gyms = Gym.objects.along_route(route, buffer_m)                          
+    gyms, error = filter_gyms(request)
+    if error:
+        return error
+
+    gyms = gyms.along_route(route, buffer_m)
     results = GymSerializer(gyms, many=True).data
 
     return Response({
@@ -254,7 +284,11 @@ def gym_coverage(request):
             return Response({"error": "area must be a whole number."}, status=status.HTTP_400_BAD_REQUEST)
         area = get_object_or_404(Area, pk=area_id)   # 404 if the area doesn't exist
 
-    result = Gym.objects.coverage(radius_m, area)
+    gyms, error = filter_gyms(request)
+    if error:
+        return error
+
+    result = gyms.coverage(radius_m, area)
     if result is None:
         return Response({"error": "Not enough gyms to calculate coverage."}, status=status.HTTP_400_BAD_REQUEST)
 

@@ -16,8 +16,11 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const sidebarEl = document.getElementById('sidebar');
 const isPhoneLayout = window.matchMedia('(max-width: 767.98px)');
 
+let rerunningForFilters = false;   // true while results refresh because a filter changed
+
 function closeSidebarOnMobile() {
-    if (isPhoneLayout.matches) {
+    // Keep the panel open while the user is still ticking filters
+    if (isPhoneLayout.matches && !rerunningForFilters) {
         bootstrap.Offcanvas.getOrCreateInstance(sidebarEl).hide();
     }
 }
@@ -47,9 +50,9 @@ async function initMap() {
 }
 
 // The gyms API is paginated (100 per page), so follow the "next" links until every page is loaded
-async function fetchAllGyms() {
+async function fetchAllGyms(filterParams = new URLSearchParams()) {
     const allFeatures = [];
-    let url = GYMS_URL;
+    let url = `${GYMS_URL}?${filterParams}`;
 
     while (url) {
         const response = await fetch(url);
@@ -107,7 +110,8 @@ function showResultsList(features) {
     document.getElementById('resultCount').textContent = features.length;
 
     if (features.length === 0) {
-        list.innerHTML = '<li class="list-group-item text-muted">No gyms found</li>';
+        const hint = activeFilterCount() > 0 ? 'No gyms match your filters' : 'No gyms found';
+        list.innerHTML = `<li class="list-group-item text-muted">${hint}</li>`;
         return;
     }
 
@@ -187,7 +191,7 @@ function showMessage(text) {
 }
 
 // ===== Reset =====
-document.getElementById('resetBtn').addEventListener('click', function () {
+document.getElementById('resetBtn').addEventListener('click', async function () {
     showMessage('');
     clearSearchShapes();
     resetShapeStyles();
@@ -199,10 +203,26 @@ document.getElementById('resetBtn').addEventListener('click', function () {
     }
     searchPoint = null;
     clearCoverage();
-    showGyms(gymsData);
-    map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
+    await showAllGyms();
+    if (clusterGroup.getLayers().length) {
+        map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
+    }
     closeSidebarOnMobile();
 });
+
+// All gyms (matching the filters). Uses the copy loaded at start-up when no filters are set.
+async function showAllGyms() {
+    lastSearch = showAllGyms;
+    try {
+        const filterParams = getFilterParams();
+        const features = filterParams.toString() ? await fetchAllGyms(filterParams) : gymsData;
+        showGyms(features);
+        showMessage('');
+    } catch (error) {
+        console.error('Error fetching gyms:', error);
+        showMessage('Failed to load gyms. Make sure the API is running.');
+    }
+}
 
 // ===== Search point (my location or a click on the map) =====
 let searchPoint = null;     // {lat, lng}
@@ -250,6 +270,79 @@ radiusInput.addEventListener('input', () => {
     document.getElementById('radiusValue').textContent = radiusInput.value;
 });
 
+// ===== Filters: open 24/7, open now, max price, facilities (sent with every search) =====
+const filter24 = document.getElementById('filter24');
+const filterOpenNow = document.getElementById('filterOpenNow');
+const filterMaxPrice = document.getElementById('filterMaxPrice');
+const facilityFilters = document.getElementById('facilityFilters');
+
+let lastSearch = showAllGyms;   // the search to re-run when a filter changes
+
+// Build the filter part of the query string, e.g. open_24_7=true&max_price=40&facilities=2
+function getFilterParams() {
+    const params = new URLSearchParams();
+    if (filter24.checked) params.set('open_24_7', 'true');
+    if (filterOpenNow.checked) params.set('open_now', 'true');
+    if (filterMaxPrice.value !== '') params.set('max_price', filterMaxPrice.value);
+    facilityFilters.querySelectorAll('input:checked').forEach(box => params.append('facilities', box.value));
+    return params;
+}
+
+// Add the filters to a search's own parameters
+function withFilters(params) {
+    getFilterParams().forEach((value, key) => params.append(key, value));
+    return params;
+}
+
+function activeFilterCount() {
+    const switches = [filter24.checked, filterOpenNow.checked, filterMaxPrice.value !== ''].filter(Boolean).length;
+    return switches + facilityFilters.querySelectorAll('input:checked').length;
+}
+
+function updateFilterBadge() {
+    const count = activeFilterCount();
+    const badge = document.getElementById('filterCount');
+    badge.textContent = count;
+    badge.classList.toggle('d-none', count === 0);
+}
+
+// Re-run whatever the user last searched for (and gym deserts, if shown) with the new filters
+async function onFiltersChanged() {
+    updateFilterBadge();
+    rerunningForFilters = true;
+    try {
+        await lastSearch();
+        if (coverageLayer.getLayers().length) await showCoverage();
+    } finally {
+        rerunningForFilters = false;
+    }
+}
+
+function clearFilters() {
+    filter24.checked = false;
+    filterOpenNow.checked = false;
+    filterMaxPrice.value = '';
+    facilityFilters.querySelectorAll('input:checked').forEach(box => { box.checked = false; });
+    onFiltersChanged();
+}
+
+// Facility "chips" (toggle buttons) built from GET /api/facilities/
+async function loadFacilities() {
+    const data = await fetchGyms('/api/facilities/');
+    if (!data) return;
+    const facilities = data.results ?? data;
+    facilityFilters.innerHTML = facilities.map(f => `
+        <input type="checkbox" class="btn-check" id="facility-${f.id}" value="${f.id}" autocomplete="off">
+        <label class="btn btn-outline-secondary btn-sm" for="facility-${f.id}">${escapeHtml(f.name)}</label>
+    `).join('');
+}
+
+filter24.addEventListener('change', onFiltersChanged);
+filterOpenNow.addEventListener('change', onFiltersChanged);
+filterMaxPrice.addEventListener('change', onFiltersChanged);   // 'change' = after typing, not on every key
+facilityFilters.addEventListener('change', onFiltersChanged);
+document.getElementById('clearFiltersBtn').addEventListener('click', clearFilters);
+
 // ===== Calling the spatial API =====
 async function fetchGyms(url) {
     try {
@@ -285,26 +378,28 @@ function needSearchPoint() {
 }
 
 // Nearest gyms -> GET /api/gyms/nearest/
-document.getElementById('nearestBtn').addEventListener('click', async () => {
+async function searchNearest() {
     if (needSearchPoint()) return;
+    lastSearch = searchNearest;
     clearSearchShapes();
 
-    const params = new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, limit: 5 });
+    const params = withFilters(new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, limit: 5 }));
     const data = await fetchGyms(`/api/gyms/nearest/?${params}`);
     if (!data) return;
 
     showGyms(data.gyms.features);
     fitToResults(data.gyms.features);
     closeSidebarOnMobile();
-});
+}
 
 // Gyms within radius -> GET /api/gyms/within-radius/
-document.getElementById('radiusBtn').addEventListener('click', async () => {
+async function searchRadius() {
     if (needSearchPoint()) return;
+    lastSearch = searchRadius;
     clearSearchShapes();
 
     const radiusKm = Number(radiusInput.value);
-    const params = new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, radius_km: radiusKm });
+    const params = withFilters(new URLSearchParams({ lat: searchPoint.lat, lng: searchPoint.lng, radius_km: radiusKm }));
     const data = await fetchGyms(`/api/gyms/within-radius/?${params}`);
     if (!data) return;
 
@@ -319,7 +414,10 @@ document.getElementById('radiusBtn').addEventListener('click', async () => {
     showGyms(data.gyms.features);
     if (data.gyms.features.length === 0) showMessage(`No gyms within ${radiusKm} km.`);
     closeSidebarOnMobile();
-});
+}
+
+document.getElementById('nearestBtn').addEventListener('click', searchNearest);
+document.getElementById('radiusBtn').addEventListener('click', searchRadius);
 
 // Zoom the map to show all results
 function fitToResults(features) {
@@ -384,11 +482,12 @@ function resetShapeStyles() {
 // Gyms in an area -> GET /api/areas/<id>/gyms/
 async function searchArea(areaId) {
     if (!areaId) return;
+    lastSearch = () => searchArea(areaId);
     clearSearchShapes();
     resetShapeStyles();
     document.getElementById('routeSelect').value = '';
 
-    const data = await fetchGyms(`/api/areas/${areaId}/gyms/`);
+    const data = await fetchGyms(`/api/areas/${areaId}/gyms/?${getFilterParams()}`);
     if (!data) return;
 
     const shape = areaShapes[areaId];
@@ -403,12 +502,13 @@ async function searchArea(areaId) {
 // Gyms along a route -> GET /api/routes/<id>/gyms/?buffer_m=
 async function searchRoute(routeId) {
     if (!routeId) return;
+    lastSearch = () => searchRoute(routeId);
     clearSearchShapes();
     resetShapeStyles();
     document.getElementById('areaSelect').value = '';
 
     const bufferM = Number(document.getElementById('buffer').value);
-    const params = new URLSearchParams({ buffer_m: bufferM });
+    const params = withFilters(new URLSearchParams({ buffer_m: bufferM }));
     const data = await fetchGyms(`/api/routes/${routeId}/gyms/?${params}`);
     if (!data) return;
 
@@ -442,7 +542,7 @@ const COVERED_STYLE = { stroke: false, fillColor: '#198754', fillOpacity: 0.12 }
 
 async function showCoverage() {
     const radiusM = Number(coverageRadius.value);
-    const params = new URLSearchParams({ radius_m: radiusM });
+    const params = withFilters(new URLSearchParams({ radius_m: radiusM }));
     if (coverageArea.value) params.set('area', coverageArea.value);
 
     coverageStats.textContent = 'Calculating...';
@@ -661,4 +761,5 @@ if ('serviceWorker' in navigator) {
 // ===== Start =====
 updateOnlineStatus();
 loadAreasAndRoutes();
+loadFacilities();
 initMap();

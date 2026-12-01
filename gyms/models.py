@@ -37,8 +37,11 @@ def to_geojson(geometry):
     return json.loads(wgs84.geojson, parse_float=lambda number: round(float(number), 6))
 
 
-class GymManager(models.Manager):
-    """Custom manager for Gym model with spatial queries"""
+class GymQuerySet(models.QuerySet):
+    """
+    Spatial queries for gyms. Because these are QuerySet methods (not Manager methods) they can be
+    chained after filters, e.g. Gym.objects.filter(is_24_hours_open=True).nearest(point).
+    """
 
     def within_radius(self, point, radius_km):
         """Find Gyms within radius of a point"""
@@ -72,6 +75,8 @@ class GymManager(models.Manager):
         Find the parts of a study area with no gym within radius_m metres ("gym deserts").
 
         The study area is the given Area, or a concave hull around all gyms if area is None.
+        Only the gyms in this queryset count as coverage, so filtered gyms can be analysed
+        (e.g. "gym deserts for 24/7 gyms").
         Steps (heavy work done in PostGIS, the final overlay with GEOS):
           1. study   - the area being analysed, projected to ITM (metres)
           2. covered - ST_Union of a radius_m buffer round every gym near the study area
@@ -82,7 +87,8 @@ class GymManager(models.Manager):
         if area is not None:
             study = area.boundary.transform(ITM_SRID, clone=True)
         else:
-            study = self.aggregate(
+            # Hull around ALL gyms, so the study area stays the same when the gyms are filtered
+            study = self.model.objects.aggregate(
                 hull=ConcaveHull(Collect(Transform("location", ITM_SRID)), Value(0.2), output_field=ITM_GEOMETRY)
             )["hull"]
 
@@ -141,7 +147,7 @@ class Gym(models.Model):
         # OpenStreetMap reference like "node/123456" for gyms imported by import_osm_gyms; blank for gyms added by hand
         osm_ref = models.CharField(max_length=32, unique=True, null=True, blank=True)
             
-        objects = GymManager()
+        objects = GymQuerySet.as_manager()
         
         class Meta:
             ordering = ['name']

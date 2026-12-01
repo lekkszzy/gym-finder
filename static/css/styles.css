@@ -57,6 +57,13 @@ body {
         font-size: 1rem;
     }
 
+    /* Keep button text vertically centred now that the buttons are taller */
+    .sidebar .btn-sm {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
     .sidebar .list-group-item {
         padding-top: 0.75rem;
         padding-bottom: 0.75rem;
