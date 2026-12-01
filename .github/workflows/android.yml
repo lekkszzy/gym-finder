@@ -1,0 +1,60 @@
+# Builds the Cordova Android app (APK) in the cloud whenever the mobile/ folder changes.
+# Download the result from GitHub: Actions tab -> latest "Build Android APK" run -> Artifacts.
+name: Build Android APK (Cordova)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:   # adds a "Run workflow" button in the Actions tab
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (needed by the Android Gradle Plugin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 22 (needed by Cordova)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install the Android platform and build tools that cordova-android 15 requires
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.2'
+
+      - name: Install Cordova, cordova-android and the geolocation plugin
+        run: npm ci
+
+      - name: Create the Android project and add plugins (from package.json)
+        run: npx cordova prepare android
+
+      - name: Build the debug APK
+        run: npx cordova build android --debug
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gym-finder-android-apk
+          path: mobile/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

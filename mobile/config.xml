@@ -1,0 +1,31 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+    Cordova configuration: turns the Dublin Gym Finder PWA into a hybrid Android app.
+    The app opens the live web app full-screen in a native WebView, and the geolocation
+    plugin gives "Use my location" and gym check-ins proper Android location permissions.
+-->
+<widget id="ie.tudublin.gymfinder" version="1.0.0" xmlns="http://www.w3.org/ns/widgets" xmlns:cdv="http://cordova.apache.org/ns/1.0">
+    <name>Gym Finder</name>
+    <description>Find gyms near you in Dublin by distance, area or route.</description>
+    <author href="https://github.com/lekkszzy/gym-finder">Floyd Runsewe</author>
+
+    <!-- Start page: the deployed web app (same code as the PWA, no duplicate front-end to maintain) -->
+    <content src="https://gymfinder.duckdns.org/" />
+
+    <!-- Only our own site may load inside the app; any other link opens in the phone's browser -->
+    <allow-navigation href="https://gymfinder.duckdns.org/*" />
+    <allow-intent href="http://*/*" />
+    <allow-intent href="https://*/*" />
+    <allow-intent href="mailto:*" />
+    <allow-intent href="geo:*" />
+
+    <!-- Let the page fetch map tiles and the CDN libraries (Leaflet, Bootstrap) -->
+    <access origin="*" />
+
+    <icon src="res/icon.png" />
+
+    <preference name="Orientation" value="default" />
+    <preference name="BackgroundColor" value="0xff212529" />
+    <preference name="AndroidWindowSplashScreenBackground" value="#212529" />
+    <preference name="AndroidWindowSplashScreenAnimatedIcon" value="res/icon.png" />
+</widget>

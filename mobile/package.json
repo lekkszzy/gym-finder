@@ -1,0 +1,23 @@
+{
+  "name": "ie.tudublin.gymfinder",
+  "displayName": "Gym Finder",
+  "version": "1.0.0",
+  "description": "Cordova hybrid Android app for the Dublin Gym Finder PWA",
+  "private": true,
+  "scripts": {
+    "build:android": "cordova prepare android && cordova build android --debug"
+  },
+  "devDependencies": {
+    "cordova": "^13.0.0",
+    "cordova-android": "^15.1.0",
+    "cordova-plugin-geolocation": "^5.0.0"
+  },
+  "cordova": {
+    "platforms": [
+      "android"
+    ],
+    "plugins": {
+      "cordova-plugin-geolocation": {}
+    }
+  }
+}
