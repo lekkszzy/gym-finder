@@ -10,7 +10,7 @@
 
     <!-- PWA: manifest makes the app installable; theme colour tints the phone's status bar -->
     <link rel="manifest" href="{% static 'manifest.webmanifest' %}">
-    <meta name="theme-color" content="#212529">
+    <meta name="theme-color" content="#24313d">
     <meta name="description" content="Find gyms near you in Dublin by distance, area or route.">
     <!-- CSRF token for POST requests from map.js (Django rejects POSTs without it) -->
     <meta name="csrf-token" content="{{ csrf_token }}">
@@ -33,149 +33,171 @@
 
     <!-- MarkerCluster CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
-    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
 
     <!-- Custom Styles -->
     <link rel="stylesheet" href="{% static 'css/styles.css' %}">
 </head>
 <body data-authenticated="{{ user.is_authenticated|yesno:'true,false' }}">
-    <!-- Navbar -->
-    <nav class="navbar navbar-dark bg-dark px-3 flex-nowrap">
-        <div class="d-flex align-items-center gap-2">
-            <!-- Phones only: opens the slide-out search panel -->
-            <button id="sidebarToggle" class="btn btn-outline-light btn-sm d-md-none" type="button"
-                    data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar">
-                &#9776; Search
-            </button>
-            <span class="navbar-brand mb-0 h1"><span class="d-none d-sm-inline">Dublin </span>Gym Finder</span>
+    <!-- The map fills the whole screen; the panel, top bar and messages float on top of it -->
+    <div id="map" role="region" aria-label="Map of gyms"></div>
+
+    <!-- Top bar: open-panel button (phones only) and account links -->
+    <header class="topbar">
+        <button id="sidebarToggle" class="topbar-button d-md-none" type="button"
+                data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar">
+            <span class="brand-mark brand-mark-small" aria-hidden="true"></span>
+            Search gyms
+        </button>
+        <div class="account">
+            {% if user.is_authenticated %}
+                <form method="post" action="{% url 'logout' %}" class="account-form">
+                    {% csrf_token %}
+                    <span class="account-name d-none d-sm-inline">{{ user.username }}</span>
+                    <button type="submit" class="topbar-button">Log out</button>
+                </form>
+            {% else %}
+                <a class="topbar-button" href="{% url 'login' %}?next=/">Log in</a>
+                <a class="topbar-button topbar-button-solid" href="{% url 'frontend:signup' %}">Sign up</a>
+            {% endif %}
         </div>
-        {% if user.is_authenticated %}
-            <form method="post" action="{% url 'logout' %}" class="d-flex align-items-center gap-2 mb-0">
-                {% csrf_token %}
-                <span class="navbar-text text-light d-none d-sm-inline">{{ user.username }}</span>
-                <button type="submit" class="btn btn-outline-light btn-sm">Log out</button>
-            </form>
-        {% else %}
-            <div class="d-flex gap-2">
-                <a class="btn btn-outline-light btn-sm" href="{% url 'login' %}?next=/">Log in</a>
-                <a class="btn btn-light btn-sm" href="{% url 'frontend:signup' %}">Sign up</a>
-            </div>
-        {% endif %}
-    </nav>
+    </header>
 
-    <div class="app-body">
-        <!-- Search panel: a fixed sidebar on tablets/desktops, a slide-out panel on phones (Bootstrap offcanvas-md) -->
-        <aside id="sidebar" class="offcanvas-md offcanvas-start sidebar" tabindex="-1" aria-labelledby="sidebarTitle">
-            <div class="offcanvas-header d-md-none">
-                <h2 id="sidebarTitle" class="offcanvas-title h5">Search gyms</h2>
-                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
-            </div>
-            <div class="offcanvas-body d-block p-3">
-
-                <!-- Filters: apply to every search below -->
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <h2 class="h6 mb-0">Filters <span id="filterCount" class="badge rounded-pill bg-primary d-none">0</span></h2>
-                    <button id="clearFiltersBtn" class="btn btn-link btn-sm p-0" type="button">Clear</button>
+    <!-- Control panel: floats over the map on tablets/desktops, slides up from the bottom on phones -->
+    <aside id="sidebar" class="offcanvas-md offcanvas-bottom panel" tabindex="-1" aria-labelledby="panelTitle">
+        <div class="panel-header">
+            <div class="brand">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <div>
+                    <h1 id="panelTitle" class="brand-name">Gym Finder</h1>
+                    <p class="brand-place">Dublin</p>
                 </div>
-                <div class="form-check form-switch mb-1">
+            </div>
+            <button type="button" class="btn-close d-md-none" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="Close"></button>
+        </div>
+
+        <!-- Filters apply to every search, so they sit above the tabs -->
+        <div class="filter-bar">
+            <button class="filter-toggle collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#filterPanel"
+                    aria-expanded="false" aria-controls="filterPanel">
+                Filters <span id="filterCount" class="filter-count d-none">0</span>
+            </button>
+            <button id="clearFiltersBtn" class="link-button" type="button">Clear filters</button>
+        </div>
+        <div id="filterPanel" class="collapse">
+            <div class="filter-body">
+                <div class="form-check form-switch">
                     <input id="filter24" class="form-check-input" type="checkbox" role="switch">
-                    <label for="filter24" class="form-check-label small">Open 24/7</label>
+                    <label for="filter24" class="form-check-label">Open 24/7</label>
                 </div>
-                <div class="form-check form-switch mb-2">
+                <div class="form-check form-switch">
                     <input id="filterOpenNow" class="form-check-input" type="checkbox" role="switch">
-                    <label for="filterOpenNow" class="form-check-label small">Open now</label>
+                    <label for="filterOpenNow" class="form-check-label">Open now</label>
                 </div>
-                <label for="filterMaxPrice" class="form-label small mb-1">Max price per month (&euro;)</label>
-                <input type="number" id="filterMaxPrice" class="form-control form-control-sm mb-2" min="0" step="5" placeholder="Any price">
-                <p class="small mb-1">Facilities</p>
-                <div id="facilityFilters" class="d-flex flex-wrap gap-1 mb-3" role="group" aria-label="Facilities"></div>
-                <hr class="mt-0">
+                <label for="filterMaxPrice" class="field-label">Max price per month (&euro;)</label>
+                <input type="number" id="filterMaxPrice" class="form-control form-control-sm" min="0" step="5" placeholder="Any price">
+                <p class="field-label">Facilities</p>
+                <div id="facilityFilters" class="chips" role="group" aria-label="Facilities"></div>
+            </div>
+        </div>
 
+        <nav class="panel-tabs" role="tablist" aria-label="Search options">
+            <button class="panel-tab active" id="tab-find" data-bs-toggle="tab" data-bs-target="#pane-find"
+                    type="button" role="tab" aria-controls="pane-find" aria-selected="true">Near me</button>
+            <button class="panel-tab" id="tab-explore" data-bs-toggle="tab" data-bs-target="#pane-explore"
+                    type="button" role="tab" aria-controls="pane-explore" aria-selected="false">Areas &amp; routes</button>
+            <button class="panel-tab" id="tab-deserts" data-bs-toggle="tab" data-bs-target="#pane-deserts"
+                    type="button" role="tab" aria-controls="pane-deserts" aria-selected="false">Deserts</button>
+            <button class="panel-tab" id="tab-visits" data-bs-toggle="tab" data-bs-target="#pane-visits"
+                    type="button" role="tab" aria-controls="pane-visits" aria-selected="false">Visits</button>
+        </nav>
+
+        <div class="panel-body">
+            <div class="tab-content">
                 <!-- Near me -->
-                <h2 class="h6">Near me</h2>
-                <button id="locateBtn" class="btn btn-primary btn-sm w-100 mb-2" type="button">Use my location</button>
-                <p class="small text-muted mb-2">Or click anywhere on the map to set a search point.</p>
+                <section class="tab-pane show active" id="pane-find" role="tabpanel" aria-labelledby="tab-find">
+                    <button id="locateBtn" class="btn btn-primary w-100" type="button">Use my location</button>
+                    <p class="hint">Or tap the map to drop a search point.</p>
+                    <label for="radius" class="field-label">Radius <strong id="radiusValue">5</strong> km</label>
+                    <input type="range" id="radius" class="form-range" min="1" max="50" value="5">
+                    <div class="button-row">
+                        <button id="nearestBtn" class="btn btn-outline-primary" type="button">Nearest 5</button>
+                        <button id="radiusBtn" class="btn btn-outline-primary" type="button">All within radius</button>
+                    </div>
+                </section>
 
-                <label for="radius" class="form-label">Radius: <strong id="radiusValue">5</strong> km</label>
-                <input type="range" id="radius" class="form-range" min="1" max="50" value="5">
-
-                <div class="d-flex gap-2 mb-3">
-                    <button id="nearestBtn" class="btn btn-outline-primary btn-sm flex-fill" type="button">Find nearest</button>
-                    <button id="radiusBtn" class="btn btn-outline-primary btn-sm flex-fill" type="button">Search radius</button>
-                </div>
-
-                <!-- Areas -->
-                <h2 class="h6">Gyms in an area</h2>
-                <label for="areaSelect" class="visually-hidden">Choose an area</label>
-                <select id="areaSelect" class="form-select form-select-sm mb-3">
-                    <option value="">Choose an area...</option>
-                </select>
-
-                <!-- Routes -->
-                <h2 class="h6">Gyms along a route</h2>
-                <label for="routeSelect" class="visually-hidden">Choose a route</label>
-                <select id="routeSelect" class="form-select form-select-sm mb-2">
-                    <option value="">Choose a route...</option>
-                </select>
-                <label for="buffer" class="form-label small">Distance from route (m)</label>
-                <input type="number" id="buffer" class="form-control form-control-sm mb-3" min="1" max="5000" value="500">
+                <!-- Areas and routes -->
+                <section class="tab-pane" id="pane-explore" role="tabpanel" aria-labelledby="tab-explore">
+                    <label for="areaSelect" class="field-label">Gyms in an area</label>
+                    <select id="areaSelect" class="form-select">
+                        <option value="">Choose an area</option>
+                    </select>
+                    <label for="routeSelect" class="field-label">Gyms along a route</label>
+                    <select id="routeSelect" class="form-select">
+                        <option value="">Choose a route</option>
+                    </select>
+                    <label for="buffer" class="field-label">Distance from the route (m)</label>
+                    <input type="number" id="buffer" class="form-control" min="1" max="5000" value="500">
+                </section>
 
                 <!-- Coverage analysis ("gym deserts") -->
-                <h2 class="h6">Gym deserts</h2>
-                <p class="small text-muted mb-2">Shows areas (red) with no gym within walking distance.</p>
-                <div class="d-flex gap-2 mb-2">
-                    <label for="coverageRadius" class="visually-hidden">Walking distance</label>
-                    <select id="coverageRadius" class="form-select form-select-sm">
-                        <option value="500">500 m</option>
-                        <option value="1000" selected>1 km</option>
-                        <option value="2000">2 km</option>
-                    </select>
-                    <label for="coverageArea" class="visually-hidden">Area to analyse</label>
-                    <select id="coverageArea" class="form-select form-select-sm">
-                        <option value="">All of Dublin</option>
-                    </select>
-                </div>
-                <div class="d-flex gap-2 mb-2">
-                    <button id="coverageBtn" class="btn btn-outline-danger btn-sm flex-fill" type="button">Show gym deserts</button>
-                    <button id="coverageClearBtn" class="btn btn-outline-secondary btn-sm" type="button">Clear</button>
-                </div>
-                <p id="coverageStats" class="small mb-3" aria-live="polite"></p>
+                <section class="tab-pane" id="pane-deserts" role="tabpanel" aria-labelledby="tab-deserts">
+                    <p class="hint">Red areas have no gym within walking distance. Filters change which gyms count.</p>
+                    <div class="button-row">
+                        <div>
+                            <label for="coverageRadius" class="field-label">Walking distance</label>
+                            <select id="coverageRadius" class="form-select">
+                                <option value="500">500 m</option>
+                                <option value="1000" selected>1 km</option>
+                                <option value="2000">2 km</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="coverageArea" class="field-label">Area</label>
+                            <select id="coverageArea" class="form-select">
+                                <option value="">All of Dublin</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="button-row">
+                        <button id="coverageBtn" class="btn btn-danger" type="button">Show gym deserts</button>
+                        <button id="coverageClearBtn" class="btn btn-outline-secondary" type="button">Hide</button>
+                    </div>
+                    <p id="coverageStats" class="stats" aria-live="polite"></p>
+                </section>
 
                 <!-- Gym check-ins (geofencing) -->
-                <h2 class="h6">Gym check-ins</h2>
-                {% if user.is_authenticated %}
-                    <p class="small text-muted mb-2">Get a check-in prompt when you arrive at a gym.</p>
-                    <button id="geofenceBtn" class="btn btn-outline-success btn-sm w-100 mb-2" type="button" aria-pressed="false">Start check-in tracking</button>
-                    <p id="geofenceStatus" class="small mb-2" aria-live="polite"></p>
-                    <h3 class="small text-muted mb-1">My recent visits</h3>
-                    <ul id="visitList" class="list-group list-group-flush small mb-3"></ul>
-                {% else %}
-                    <p class="small text-muted mb-3"><a href="{% url 'login' %}?next=/">Log in</a> to check in at gyms you visit.</p>
-                {% endif %}
-
-                <button id="resetBtn" class="btn btn-secondary btn-sm w-100 mb-3" type="button">Show all gyms</button>
-
-                <!-- Results -->
-                <h2 class="h6">Results <span id="resultCount" class="badge bg-secondary">0</span></h2>
-                <div id="message" class="small text-danger mb-2" role="alert"></div>
-                <ul id="results" class="list-group list-group-flush small"></ul>
+                <section class="tab-pane" id="pane-visits" role="tabpanel" aria-labelledby="tab-visits">
+                    {% if user.is_authenticated %}
+                        <p class="hint">Turn on tracking and you'll be asked to check in when you arrive at a gym.</p>
+                        <button id="geofenceBtn" class="btn btn-outline-success w-100" type="button" aria-pressed="false">Start check-in tracking</button>
+                        <p id="geofenceStatus" class="stats" aria-live="polite"></p>
+                        <h2 class="section-title">Recent visits</h2>
+                        <ul id="visitList" class="list-group list-group-flush visit-list"></ul>
+                    {% else %}
+                        <p class="hint"><a href="{% url 'login' %}?next=/">Log in</a> to check in at the gyms you visit and keep a record of your visits.</p>
+                    {% endif %}
+                </section>
             </div>
-        </aside>
 
-        <!-- Map fills the rest of the screen -->
-        <main class="map-area">
-            <div id="map" role="region" aria-label="Map of gyms"></div>
-        </main>
-    </div>
+            <!-- Results of the current search -->
+            <section class="results" aria-labelledby="resultsTitle">
+                <div class="results-header">
+                    <h2 id="resultsTitle" class="section-title">Gyms <span id="resultCount" class="result-count">0</span></h2>
+                    <button id="resetBtn" class="link-button" type="button">Show all</button>
+                </div>
+                <div id="message" class="message" role="alert"></div>
+                <ul id="results" class="list-group list-group-flush result-list"></ul>
+            </section>
+        </div>
+    </aside>
 
     <!-- Offline banner: shown by map.js when the device loses its connection -->
-    <div id="offlineBanner" class="alert alert-warning position-fixed bottom-0 start-50 translate-middle-x mb-3 py-2 px-3 small shadow d-none"
-         role="status" style="z-index: 1100;">
+    <div id="offlineBanner" class="offline-banner d-none" role="status">
         You're offline. Showing saved gyms and map tiles.
     </div>
 
     <!-- Check-in prompt: shown by map.js when you are within range of a gym -->
-    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
+    <div class="toast-container position-fixed end-0 p-3 checkin-toast-area">
         <div id="checkinToast" class="toast" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
             <div class="toast-header">
                 <strong class="me-auto">You're at a gym</strong>

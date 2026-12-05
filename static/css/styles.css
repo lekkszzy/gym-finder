@@ -1,71 +1,712 @@
-/* ===== Layout: navbar on top, then search panel + map filling the rest of the screen ===== */
+/*
+ * Dublin Gym Finder - visual design
+ * Idea: the gym floor. Olympic weight plates are colour-coded (blue, green, yellow, red),
+ * so the map markers are plates and the palette comes from them. Rubber-floor ink and
+ * chalk white carry the interface; plate colours are kept for meaning, not decoration.
+ */
+
+/* ===== Fonts (self-hosted, SIL Open Font License - see static/fonts/OFL.txt) ===== */
+@font-face {
+    font-family: "Barlow";
+    src: url("../fonts/barlow-latin-400-normal.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Barlow";
+    src: url("../fonts/barlow-latin-500-normal.woff2") format("woff2");
+    font-weight: 500;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Barlow";
+    src: url("../fonts/barlow-latin-600-normal.woff2") format("woff2");
+    font-weight: 600;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Barlow Condensed";
+    src: url("../fonts/barlow-condensed-latin-600-normal.woff2") format("woff2");
+    font-weight: 600;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Barlow Condensed";
+    src: url("../fonts/barlow-condensed-latin-700-normal.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+
+/* ===== Design tokens ===== */
+:root {
+    --ink: #24313d;          /* rubber floor: text, dark surfaces */
+    --ink-soft: #5b6874;     /* secondary text */
+    --chalk: #f2f5f7;        /* panel background */
+    --line: #d8dfe5;         /* borders */
+    --plate-blue: #1f5fbf;   /* gyms, primary actions */
+    --plate-green: #2a9d5c;  /* open 24/7, check-ins */
+    --plate-yellow: #f2b705; /* "you are here" */
+    --plate-red: #d43a40;    /* search point, gym deserts */
+
+    --font-body: "Barlow", system-ui, sans-serif;
+    --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+
+    --panel-width: 384px;
+    --gap: 16px;
+}
+
 html,
 body {
     height: 100%;
 }
 
 body {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--chalk);
+}
+
+/* ===== Map: always the whole screen ===== */
+#map {
+    position: fixed;
+    inset: 0;
+    background: #e9edf0;
+}
+
+/* ===== Gym markers: weight plates with a centre hole ===== */
+.plate {
+    border-radius: 50%;
+    background: var(--plate-blue);
+    box-shadow:
+        inset 0 0 0 2px rgba(255, 255, 255, 0.35),   /* raised rim */
+        0 1px 3px rgba(36, 49, 61, 0.45);
+}
+
+.plate::after {                                     /* the bar hole */
+    content: "";
+    position: absolute;
+    inset: 32%;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px rgba(36, 49, 61, 0.35);
+}
+
+.plate-24 {
+    background: var(--plate-green);
+}
+
+/* Clusters: a stack of dark plates with the count where the bar would go */
+.plate-stack {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 15px;
+    box-shadow:
+        inset 0 0 0 3px rgba(255, 255, 255, 0.18),
+        3px 3px 0 -1px #3d4b58,                      /* second plate behind */
+        6px 6px 0 -2px #56636f;                      /* third plate behind */
+}
+
+/* Map legend (bottom right) */
+.map-legend {
     display: flex;
     flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.94);
+    border-radius: 10px;
+    box-shadow: 0 2px 10px rgba(36, 49, 61, 0.18);
+    font-family: var(--font-body);
+    font-size: 13px;
+    color: var(--ink);
 }
 
-.navbar {
-    flex-shrink: 0;
-    /* Keep the navbar below the iPhone notch/status bar when installed as an app */
-    padding-top: max(0.5rem, env(safe-area-inset-top));
-}
-
-.app-body {
-    flex: 1;
+.legend-item {
     display: flex;
-    min-height: 0;          /* lets the sidebar scroll instead of stretching the page */
+    align-items: center;
+    gap: 8px;
 }
 
-.map-area {
-    flex: 1;
+.legend-plate {
     position: relative;
+    display: inline-block;
+    width: 16px;
+    height: 16px;
 }
 
-#map {
+.legend-stack {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18), 2px 2px 0 -1px #3d4b58;
+}
+
+/* Leaflet popups in the app's style */
+.leaflet-popup-content-wrapper {
+    border-radius: 10px;
+    font-family: var(--font-body);
+    color: var(--ink);
+}
+
+.gym-popup h3 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 20px;
+    line-height: 1.1;
+    margin-bottom: 6px;
+}
+
+.gym-popup a {
+    color: var(--plate-blue);
+    font-weight: 600;
+}
+
+/* ===== Top bar: floats over the map ===== */
+.topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1010;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: max(var(--gap), env(safe-area-inset-top)) var(--gap) 0;
+    pointer-events: none;            /* clicks pass through to the map... */
+}
+
+.topbar > * {
+    pointer-events: auto;            /* ...except on the buttons themselves */
+}
+
+.account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.account-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+.account-name {
+    padding: 6px 12px;
+    background: rgba(255, 255, 255, 0.94);
+    border-radius: 999px;
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(36, 49, 61, 0.18);
+}
+
+.topbar-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 17px;
+    text-decoration: none;
+    box-shadow: 0 2px 10px rgba(36, 49, 61, 0.18);
+}
+
+.topbar-button:hover {
+    color: var(--plate-blue);
+}
+
+.topbar-button-solid {
+    background: var(--ink);
+    color: #fff;
+}
+
+.topbar-button-solid:hover {
+    color: #fff;
+    background: #2f3f4d;
+}
+
+/* ===== Control panel ===== */
+.panel {
+    display: flex;
+    flex-direction: column;
+    background: var(--chalk);
+    color: var(--ink);
+}
+
+.panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 20px 12px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* The logo is a plate too: blue plate, white bar hole */
+.brand-mark {
+    position: relative;
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--plate-blue);
+    box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.3);
+}
+
+.brand-mark::after {
+    content: "";
     position: absolute;
-    inset: 0;               /* fill .map-area completely */
+    inset: 34%;
+    border-radius: 50%;
+    background: var(--chalk);
 }
 
-/* ===== Tablets and desktops: fixed-width scrolling sidebar on the left ===== */
+.brand-mark-small {
+    width: 20px;
+    height: 20px;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.3);
+}
+
+.brand-mark-small::after {
+    background: #fff;
+}
+
+.brand-name {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 30px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+}
+
+.brand-place {
+    margin: 2px 0 0;
+    color: var(--ink-soft);
+    font-size: 15px;
+    line-height: 1.2;
+}
+
+/* Filters row (applies to every search) */
+.filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px 8px;
+}
+
+.filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 18px;
+}
+
+.filter-toggle::after {             /* chevron that flips when the filters are open */
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.2s ease;
+}
+
+.filter-toggle:not(.collapsed)::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+.filter-count {
+    min-width: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--plate-blue);
+    color: #fff;
+    font-size: 14px;
+    line-height: 22px;
+    text-align: center;
+}
+
+.filter-body {
+    display: grid;
+    gap: 8px;
+    margin: 0 20px 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.chips .btn {
+    --bs-btn-padding-y: 4px;
+    --bs-btn-padding-x: 12px;
+    --bs-btn-font-size: 14px;
+    --bs-btn-border-radius: 999px;
+    --bs-btn-color: var(--ink);
+    --bs-btn-border-color: var(--line);
+    --bs-btn-hover-bg: var(--chalk);
+    --bs-btn-hover-color: var(--ink);
+    --bs-btn-hover-border-color: var(--ink-soft);
+    --bs-btn-active-bg: var(--ink);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-border-color: var(--ink);
+}
+
+/* Tabs: a segmented control */
+.panel-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 4px;
+    margin: 0 20px;
+    padding: 4px;
+    border-radius: 12px;
+    background: #e3e8ec;
+}
+
+.panel-tab {
+    padding: 8px 6px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--ink-soft);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.panel-tab:hover {
+    color: var(--ink);
+}
+
+.panel-tab.active {
+    background: var(--ink);
+    color: #fff;
+}
+
+/* Scrolling area: tab content + results */
+.panel-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 20px 20px;
+}
+
+.tab-pane {
+    display: none;
+}
+
+.tab-pane.active {
+    display: grid;
+    gap: 10px;
+}
+
+.field-label {
+    margin: 4px 0 0;
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.hint {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 15px;
+}
+
+.stats {
+    margin: 0;
+    font-size: 15px;
+}
+
+.stats:empty {
+    display: none;
+}
+
+.button-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.section-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 21px;
+}
+
+.link-button {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    color: var(--plate-blue);
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.link-button:hover {
+    text-decoration: underline;
+}
+
+/* Results */
+.results {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+}
+
+.results-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+}
+
+.result-count {
+    margin-left: 4px;
+    color: var(--ink-soft);
+    font-weight: 600;
+}
+
+.message {
+    color: var(--plate-red);
+    font-size: 15px;
+}
+
+.message:empty {
+    display: none;
+}
+
+.result-list .list-group-item,
+.visit-list .list-group-item {
+    padding: 10px 0;
+    border-color: var(--line);
+    background: transparent;
+    color: var(--ink);
+}
+
+.result-list .list-group-item {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    column-gap: 12px;
+    align-items: start;
+    cursor: pointer;
+}
+
+.result-list .list-group-item:hover,
+.result-list .list-group-item:focus-visible {
+    background: #e8edf1;
+}
+
+.result-name {
+    font-weight: 600;
+}
+
+.result-meta {
+    grid-column: 2;
+    color: var(--ink-soft);
+    font-size: 14px;
+}
+
+.plate-inline {
+    position: relative;
+    width: 14px;
+    height: 14px;
+    margin-top: 4px;
+}
+
+/* ===== Bootstrap components recoloured with the plate palette ===== */
+.btn {
+    --bs-btn-font-family: var(--font-display);
+    --bs-btn-font-weight: 600;
+    --bs-btn-font-size: 17px;
+    --bs-btn-padding-y: 8px;
+    --bs-btn-border-radius: 10px;
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--plate-blue);
+    --bs-btn-border-color: var(--plate-blue);
+    --bs-btn-hover-bg: #1a50a2;
+    --bs-btn-hover-border-color: #1a50a2;
+    --bs-btn-active-bg: #164488;
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--plate-blue);
+    --bs-btn-border-color: var(--plate-blue);
+    --bs-btn-hover-bg: var(--plate-blue);
+    --bs-btn-hover-border-color: var(--plate-blue);
+    --bs-btn-active-bg: var(--plate-blue);
+}
+
+.btn-danger {
+    --bs-btn-bg: var(--plate-red);
+    --bs-btn-border-color: var(--plate-red);
+    --bs-btn-hover-bg: #b92f35;
+    --bs-btn-hover-border-color: #b92f35;
+}
+
+.btn-success,
+.btn-outline-success:hover,
+.btn-outline-success[aria-pressed="true"] {
+    --bs-btn-bg: var(--plate-green);
+    --bs-btn-border-color: var(--plate-green);
+    --bs-btn-hover-bg: #238550;
+    --bs-btn-hover-border-color: #238550;
+}
+
+.btn-outline-success {
+    --bs-btn-color: var(--plate-green);
+    --bs-btn-border-color: var(--plate-green);
+    --bs-btn-hover-bg: var(--plate-green);
+}
+
+.form-control,
+.form-select {
+    border-color: var(--line);
+    border-radius: 10px;
+    color: var(--ink);
+}
+
+.form-control:focus,
+.form-select:focus,
+.btn:focus-visible,
+.panel-tab:focus-visible,
+.filter-toggle:focus-visible,
+.link-button:focus-visible,
+.topbar-button:focus-visible {
+    outline: 3px solid rgba(31, 95, 191, 0.4);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+.form-check-input:checked {
+    background-color: var(--plate-green);
+    border-color: var(--plate-green);
+}
+
+.form-range::-webkit-slider-thumb {
+    background: var(--plate-blue);
+}
+
+.form-range::-moz-range-thumb {
+    background: var(--plate-blue);
+}
+
+/* Messages floating over the map */
+.offline-banner {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+    z-index: 1100;
+    transform: translateX(-50%);
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: var(--plate-yellow);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 2px 10px rgba(36, 49, 61, 0.25);
+}
+
+.checkin-toast-area {
+    top: 64px;
+    z-index: 1100;
+}
+
+/* Leaflet controls sit on the right, clear of the panel */
+.leaflet-control-zoom a,
+.leaflet-control-layers {
+    border-radius: 10px !important;
+}
+
+/* ===== Tablets and desktops: the panel floats over the left of the map ===== */
 @media (min-width: 768px) {
-    .sidebar {
-        width: 340px;
-        flex-shrink: 0;
-        overflow-y: auto;
-        border-right: 1px solid #dee2e6;
-        background-color: #f8f9fa !important;   /* Bootstrap makes offcanvas-md transparent on wide screens */
+    .panel {
+        position: fixed;
+        top: var(--gap);
+        bottom: var(--gap);
+        left: var(--gap);
+        z-index: 1005;
+        width: var(--panel-width);
+        border-radius: 18px;
+        background-color: var(--chalk) !important;   /* Bootstrap makes offcanvas-md transparent */
+        box-shadow: 0 8px 30px rgba(36, 49, 61, 0.25);
+        overflow: hidden;
     }
 }
 
-/* ===== Phones: the sidebar becomes a slide-out panel, the map gets the whole screen ===== */
+/* ===== Phones: the panel is a bottom sheet over a full-screen map ===== */
 @media (max-width: 767.98px) {
-    .sidebar {
-        --bs-offcanvas-width: min(88vw, 360px);
-        background-color: #f8f9fa;
+    .panel.offcanvas-bottom {
+        --bs-offcanvas-height: 82vh;
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
     }
 
-    /* Bigger touch targets (about 44px, the recommended minimum for fingers) */
-    .sidebar .btn-sm,
-    .sidebar .form-select-sm,
-    .sidebar .form-control-sm {
+    /* A grab handle shows the sheet can be pulled down / closed */
+    .panel-header::before {
+        content: "";
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        width: 40px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--line);
+        transform: translateX(-50%);
+    }
+
+    .panel-tab {
+        font-size: 15px;
+    }
+
+    /* 44px touch targets */
+    .btn,
+    .form-control,
+    .form-select,
+    .panel-tab {
         min-height: 44px;
-        font-size: 1rem;
     }
 
-    /* Keep button text vertically centred now that the buttons are taller */
-    .sidebar .btn-sm {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
+    .result-list .list-group-item {
+        padding: 12px 0;
     }
+}
 
-    .sidebar .list-group-item {
-        padding-top: 0.75rem;
-        padding-bottom: 0.75rem;
+@media (prefers-reduced-motion: reduce) {
+    .filter-toggle::after {
+        transition: none;
     }
 }

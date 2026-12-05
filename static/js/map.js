@@ -1,16 +1,41 @@
-// Adapted from my Lab 4 map.js (cities) for the Dublin Gym Finder
+// Dublin Gym Finder - map, searches, filters, gym deserts, check-ins and PWA set-up
 
 // ===== Map setup =====
 const DUBLIN = [53.3498, -6.2603];
 const DEFAULT_ZOOM = 12;
 
-const map = L.map('map').setView(DUBLIN, DEFAULT_ZOOM);
+// Plate colours (same values as the CSS design tokens in styles.css)
+const COLORS = {
+    ink: '#24313d',
+    blue: '#1f5fbf',
+    green: '#2a9d5c',
+    yellow: '#f2b705',
+    red: '#d43a40'
+};
 
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-    minZoom: 7
-}).addTo(map);
+// Zoom buttons go bottom-right so they stay clear of the floating panel on the left
+const map = L.map('map', { zoomControl: false }).setView(DUBLIN, DEFAULT_ZOOM);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+// Two base maps: a quiet one (default) so the gym plates stand out, and the detailed OSM map
+const baseMaps = {
+    'Clean map': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 20,
+        minZoom: 7
+    }),
+    'Detailed map': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+        minZoom: 7
+    })
+};
+baseMaps['Clean map'].addTo(map);
+
+// Gym markers are drawn as weight plates (see .plate in styles.css): blue = gym, green = open 24/7
+const PLATE_ICON = L.divIcon({ className: 'plate', iconSize: [22, 22] });
+const PLATE_ICON_24 = L.divIcon({ className: 'plate plate-24', iconSize: [22, 22] });
 
 // ===== Mobile: close the slide-out search panel after an action so the result is visible on the map =====
 const sidebarEl = document.getElementById('sidebar');
@@ -32,9 +57,25 @@ let markers = {};    // gym id -> marker
 const GYMS_URL = '/api/gyms/';
 
 // Cluster group holds all gym markers
+// On wider screens the panel covers the left of the map, so zooming to results
+// leaves room on that side; on phones the panel is a bottom sheet that closes.
+function fitPadding(extra = 30) {
+    const panelOpen = window.matchMedia('(min-width: 768px)').matches;
+    return {
+        paddingTopLeft: [panelOpen ? 384 + 16 + extra : extra, extra + 50],
+        paddingBottomRight: [extra + 60, extra]
+    };
+}
+
 const clusterGroup = L.markerClusterGroup({
     showCoverageOnHover: false,
-    maxClusterRadius: 50
+    maxClusterRadius: 50,
+    // Groups of gyms look like a stack of plates with the count in the middle
+    iconCreateFunction: cluster => {
+        const count = cluster.getChildCount();
+        const size = count < 10 ? 32 : count < 100 ? 40 : 48;
+        return L.divIcon({ html: count, className: 'plate-stack', iconSize: [size, size] });
+    }
 });
 map.addLayer(clusterGroup);
 
@@ -85,14 +126,10 @@ function showGyms(features) {
         const [lng, lat] = feature.geometry.coordinates;   // GeoJSON is [lng, lat]
         const gym = feature.properties;
 
-        // 24/7 gyms get a green marker, others blue
-        const marker = L.circleMarker([lat, lng], {
-            radius: 8,
-            fillColor: gym.is_24_hours_open ? '#198754' : '#0d6efd',
-            color: '#ffffff',
-            weight: 2,
-            opacity: 1,
-            fillOpacity: 0.9
+        // 24/7 gyms get a green plate, others blue
+        const marker = L.marker([lat, lng], {
+            icon: gym.is_24_hours_open ? PLATE_ICON_24 : PLATE_ICON,
+            alt: gym.name
         });
 
         marker.bindPopup(createPopupContent(gym));
@@ -116,9 +153,10 @@ function showResultsList(features) {
     }
 
     list.innerHTML = features.map(f => `
-        <li class="list-group-item list-group-item-action" role="button" tabindex="0" data-id="${f.id}">
-            <strong>${escapeHtml(f.properties.name)}</strong><br>
-            <span class="text-muted">${formatPrice(f.properties.monthly_price)}</span>
+        <li class="list-group-item" role="button" tabindex="0" data-id="${f.id}">
+            <span class="plate plate-inline ${f.properties.is_24_hours_open ? 'plate-24' : ''}" aria-hidden="true"></span>
+            <span class="result-name">${escapeHtml(f.properties.name)}</span>
+            <span class="result-meta">${f.properties.is_24_hours_open ? 'Open 24/7 &middot; ' : ''}${formatPrice(f.properties.monthly_price)}</span>
         </li>
     `).join('');
 }
@@ -205,7 +243,7 @@ document.getElementById('resetBtn').addEventListener('click', async function () 
     clearCoverage();
     await showAllGyms();
     if (clusterGroup.getLayers().length) {
-        map.fitBounds(clusterGroup.getBounds(), { padding: [30, 30] });
+        map.fitBounds(clusterGroup.getBounds(), fitPadding(30));
     }
     closeSidebarOnMobile();
 });
@@ -235,7 +273,7 @@ function setSearchPoint(lat, lng, label) {
     if (searchMarker) map.removeLayer(searchMarker);
     searchMarker = L.circleMarker([lat, lng], {
         radius: 9,
-        fillColor: '#dc3545',
+        fillColor: COLORS.red,
         color: '#ffffff',
         weight: 3,
         fillOpacity: 1
@@ -406,10 +444,10 @@ async function searchRadius() {
     // Draw the search circle (Leaflet circle radius is in metres)
     radiusCircle = L.circle([searchPoint.lat, searchPoint.lng], {
         radius: radiusKm * 1000,
-        color: '#0d6efd',
+        color: COLORS.blue,
         fillOpacity: 0.08
     }).addTo(map);
-    map.fitBounds(radiusCircle.getBounds());
+    map.fitBounds(radiusCircle.getBounds(), fitPadding(10));
 
     showGyms(data.gyms.features);
     if (data.gyms.features.length === 0) showMessage(`No gyms within ${radiusKm} km.`);
@@ -424,7 +462,7 @@ function fitToResults(features) {
     if (features.length === 0) return;
     const points = features.map(f => [f.geometry.coordinates[1], f.geometry.coordinates[0]]);
     if (searchPoint) points.push([searchPoint.lat, searchPoint.lng]);
-    map.fitBounds(points, { padding: [40, 40], maxZoom: 15 });
+    map.fitBounds(points, { ...fitPadding(40), maxZoom: 15 });
 }
 
 // ===== Areas (polygons) and routes (lines) =====
@@ -433,17 +471,30 @@ const routeLayer = L.featureGroup().addTo(map);   // all route lines
 let areaShapes = {};    // area id -> polygon
 let routeShapes = {};   // route id -> line
 
-const AREA_STYLE = { color: '#6f42c1', weight: 2, fillOpacity: 0.08 };
-const AREA_HIGHLIGHT = { color: '#6f42c1', weight: 4, fillOpacity: 0.25 };
-const ROUTE_STYLE = { color: '#fd7e14', weight: 4, opacity: 0.6 };
-const ROUTE_HIGHLIGHT = { color: '#fd7e14', weight: 7, opacity: 1 };
+const AREA_STYLE = { color: COLORS.ink, weight: 2, dashArray: '6 6', fillOpacity: 0.04 };
+const AREA_HIGHLIGHT = { color: COLORS.blue, weight: 3, dashArray: null, fillOpacity: 0.15 };
+const ROUTE_STYLE = { color: COLORS.ink, weight: 4, opacity: 0.45 };
+const ROUTE_HIGHLIGHT = { color: COLORS.blue, weight: 6, opacity: 1 };
 
 // Layer control so users can switch each layer on and off
-const layerControl = L.control.layers(null, {
+const layerControl = L.control.layers(baseMaps, {
     'Gyms': clusterGroup,
     'Areas': areaLayer,
     'Routes': routeLayer
-}, { position: 'topright' }).addTo(map);
+}, { position: 'bottomright' }).addTo(map);
+
+// Legend explaining the plate markers
+const legend = L.control({ position: 'bottomright' });
+legend.onAdd = () => {
+    const box = L.DomUtil.create('div', 'map-legend');
+    box.innerHTML = `
+        <span class="legend-item"><span class="plate legend-plate"></span>Gym</span>
+        <span class="legend-item"><span class="plate plate-24 legend-plate"></span>Open 24/7</span>
+        <span class="legend-item"><span class="plate-stack legend-stack">5</span>Group of gyms</span>
+    `;
+    return box;
+};
+legend.addTo(map);
 
 async function loadAreasAndRoutes() {
     const [areas, routes] = await Promise.all([fetchGyms('/api/areas/'), fetchGyms('/api/routes/')]);
@@ -492,7 +543,7 @@ async function searchArea(areaId) {
 
     const shape = areaShapes[areaId];
     shape.setStyle(AREA_HIGHLIGHT);
-    map.fitBounds(shape.getBounds(), { padding: [30, 30] });
+    map.fitBounds(shape.getBounds(), fitPadding(30));
 
     showGyms(data.gyms.features);
     showMessage(data.total_found === 0 ? `No gyms in ${data.area}.` : '');
@@ -515,7 +566,7 @@ async function searchRoute(routeId) {
     const shape = routeShapes[routeId];
     shape.setStyle(ROUTE_HIGHLIGHT);
     shape.bringToFront();
-    map.fitBounds(shape.getBounds(), { padding: [40, 40] });
+    map.fitBounds(shape.getBounds(), fitPadding(40));
 
     showGyms(data.gyms.features);
     showMessage(data.total_found === 0 ? `No gyms within ${bufferM} m of this route.` : '');
@@ -537,8 +588,8 @@ const coverageStats = document.getElementById('coverageStats');
 const coverageLayer = L.featureGroup().addTo(map);
 layerControl.addOverlay(coverageLayer, 'Gym deserts');
 
-const GAP_STYLE = { color: '#dc3545', weight: 1, fillColor: '#dc3545', fillOpacity: 0.35 };
-const COVERED_STYLE = { stroke: false, fillColor: '#198754', fillOpacity: 0.12 };
+const GAP_STYLE = { color: COLORS.red, weight: 1, fillColor: COLORS.red, fillOpacity: 0.35 };
+const COVERED_STYLE = { stroke: false, fillColor: COLORS.green, fillOpacity: 0.12 };
 
 async function showCoverage() {
     const radiusM = Number(coverageRadius.value);
@@ -563,7 +614,7 @@ async function showCoverage() {
             .addTo(coverageLayer);
     }
     if (coverageLayer.getLayers().length) {
-        map.fitBounds(coverageLayer.getBounds(), { padding: [20, 20] });
+        map.fitBounds(coverageLayer.getBounds(), fitPadding(20));
     }
     closeSidebarOnMobile();
 
@@ -673,7 +724,7 @@ function showUserMarker(lat, lng) {
     if (!userMarker) {
         userMarker = L.circleMarker([lat, lng], {
             radius: 8,
-            fillColor: '#20c997',
+            fillColor: COLORS.yellow,
             color: '#ffffff',
             weight: 3,
             fillOpacity: 1
