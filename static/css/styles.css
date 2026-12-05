@@ -76,6 +76,11 @@ body {
     background: #e9edf0;
 }
 
+/* "Clean map" base layer: OSM tiles with the colour turned down so markers stand out */
+.tiles-muted {
+    filter: grayscale(0.85) brightness(1.06) contrast(0.92);
+}
+
 /* ===== Gym markers: weight plates with a centre hole ===== */
 .plate {
     border-radius: 50%;

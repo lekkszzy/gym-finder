@@ -2,11 +2,11 @@
 // Served by Django at /sw.js (not /static/) so its scope covers the whole site.
 // Bump CACHE_VERSION whenever this file's caching logic changes: old caches are then deleted.
 
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const SHELL_CACHE = `shell-${CACHE_VERSION}`;   // offline page + home page
 const STATIC_CACHE = `static-${CACHE_VERSION}`; // CSS, JS, icons, CDN libraries
 const API_CACHE = `api-${CACHE_VERSION}`;       // last successful API responses
-const TILE_CACHE = `tiles-${CACHE_VERSION}`;    // map tiles (CARTO + OpenStreetMap)
+const TILE_CACHE = `tiles-${CACHE_VERSION}`;    // OpenStreetMap tiles
 const MAX_TILES = 500;                           // keep the tile cache from growing forever
 
 const OFFLINE_URL = '/offline/';
@@ -50,7 +50,7 @@ self.addEventListener('fetch', event => {
         event.respondWith(networkFirstPage(request));
     } else if (url.pathname.startsWith('/api/')) {
         event.respondWith(networkFirst(request, API_CACHE));
-    } else if (url.hostname.endsWith('tile.openstreetmap.org') || url.hostname.endsWith('basemaps.cartocdn.com')) {
+    } else if (url.hostname.endsWith('tile.openstreetmap.org')) {
         event.respondWith(cacheFirst(request, TILE_CACHE, MAX_TILES));
     } else if (url.pathname.startsWith('/static/') ||
                url.hostname === 'unpkg.com' ||

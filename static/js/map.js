@@ -17,19 +17,13 @@ const COLORS = {
 const map = L.map('map', { zoomControl: false }).setView(DUBLIN, DEFAULT_ZOOM);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 
-// Two base maps: a quiet one (default) so the gym plates stand out, and the detailed OSM map
+// Two base maps, both free OpenStreetMap tiles (no API key needed):
+// "Clean map" is the same tiles toned down with CSS (.tiles-muted) so the gym plates stand out
+const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_OPTIONS = { attribution: '&copy; OpenStreetMap contributors', maxZoom: 19, minZoom: 7 };
 const baseMaps = {
-    'Clean map': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-        minZoom: 7
-    }),
-    'Detailed map': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-        maxZoom: 19,
-        minZoom: 7
-    })
+    'Clean map': L.tileLayer(OSM_URL, { ...OSM_OPTIONS, className: 'tiles-muted' }),
+    'Detailed map': L.tileLayer(OSM_URL, OSM_OPTIONS)
 };
 baseMaps['Clean map'].addTo(map);
 
