@@ -169,6 +169,17 @@ body {
     margin-bottom: 6px;
 }
 
+.leaflet-popup-content .gym-popup p {      /* Leaflet adds big gaps between paragraphs */
+    margin: 0 0 4px;
+}
+
+.popup-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 8px;
+}
+
 .gym-popup a {
     color: var(--plate-blue);
     font-weight: 600;

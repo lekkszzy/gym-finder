@@ -126,7 +126,7 @@ function showGyms(features) {
             alt: gym.name
         });
 
-        marker.bindPopup(createPopupContent(gym));
+        marker.bindPopup(createPopupContent(gym, lat, lng));
         marker.bindTooltip(gym.name);
 
         clusterGroup.addLayer(marker);
@@ -166,7 +166,7 @@ document.getElementById('results').addEventListener('keydown', e => {
 });
 
 // ===== Popup =====
-function createPopupContent(gym) {
+function createPopupContent(gym, lat, lng) {
     const hours = gym.is_24_hours_open
         ? 'Open 24/7'
         : (gym.opening_time && gym.closing_time
@@ -184,9 +184,17 @@ function createPopupContent(gym) {
             <p class="mb-1"><strong>Price:</strong> ${formatPrice(gym.monthly_price)}</p>
             <p class="mb-1"><strong>Hours:</strong> ${hours}</p>
             <p class="mb-1"><strong>Facilities:</strong> ${facilities}</p>
-            ${gym.website ? `<a href="${escapeHtml(gym.website)}" target="_blank" rel="noopener">Visit website</a>` : ''}
+            <p class="popup-links mb-0">
+                <a href="${directionsUrl(lat, lng)}" target="_blank" rel="noopener">Get directions</a>
+                ${gym.website ? `<a href="${escapeHtml(gym.website)}" target="_blank" rel="noopener">Visit website</a>` : ''}
+            </p>
         </div>
     `;
+}
+
+// Google Maps directions from wherever the user is to the gym (opens the Maps app on phones)
+function directionsUrl(lat, lng) {
+    return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
 }
 
 function formatPrice(price) {

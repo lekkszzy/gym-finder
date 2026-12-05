@@ -46,3 +46,12 @@ class SetChainPricesCommandTests(TestCase):
     def test_dry_run_saves_nothing(self):
         self.run_command("--dry-run")
         self.assertIsNone(self.flye.monthly_price)
+        self.assertEqual(self.flye.website, "")
+
+    def test_adds_chain_website_but_keeps_existing_ones(self):
+        self.priced.website = "https://example.com/sandyford"
+        self.priced.save()
+        self.run_command()
+        self.assertEqual(self.flye.website, "https://www.flyefit.ie/")
+        self.assertEqual(self.priced.website, "https://example.com/sandyford")
+        self.assertEqual(self.indie.website, "")
