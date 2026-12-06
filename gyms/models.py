@@ -55,13 +55,12 @@ class GymQuerySet(models.QuerySet):
         """Annotate each gym with its distance from point (gym.distance.m gives metres)."""
         return self.annotate(distance=DistanceFunction("location", point))
 
-    def nearest(self,point, limit=15):
-        """Used to find the nearest gym to a given point with a limit of 15 gyms"""
-        return  self.filter(location__isnull=False).annotate(
-        distance=DistanceFunction("location", point)
-    ).order_by("distance")[:limit] 
-        
-     
+    def nearest(self, point, limit=15):
+        """The gyms closest to a point, nearest first (at most `limit` of them)."""
+        return self.filter(location__isnull=False).annotate(
+            distance=DistanceFunction("location", point)
+        ).order_by("distance")[:limit]
+
     def open_24_hours(self):
         """Used to find 24 hour gyms"""
         return self.filter(is_24_hours_open=True)
@@ -121,40 +120,44 @@ class GymQuerySet(models.QuerySet):
 
 
 class Facility(models.Model):
-    """
-    The facility model shows what facilities a gym has. Can be used as a filter for users.
-    """
-    
+    """Something a gym offers (pool, sauna, classes...). Used as a filter."""
+
     name = models.CharField(max_length=200, unique=True)
     description = models.TextField(blank=True)
-    
+
+    class Meta:
+        verbose_name_plural = "facilities"
+
     def __str__(self):
         return self.name
-   
-   
+
+
 class Gym(models.Model):
-        """This model represents the gyms attributes like name, location, opening and closing times, and facilities."""
-        
-        name = models.CharField(max_length=200)
-        location = models.PointField( srid=4326)
-        opening_time = models.TimeField(null=True, blank=True)
-        closing_time = models.TimeField(null=True, blank=True)
-        is_24_hours_open = models.BooleanField(default=False)# checks if a gym is open for 24 hours
-        facilities = models.ManyToManyField(Facility, related_name='gyms', blank=True)
-        website = models.URLField(blank=True)
-        address = models.CharField(max_length=400, blank=True)
-        monthly_price =  models.DecimalField(max_digits=8, decimal_places=2, validators=[MinValueValidator(0)], blank=True, null=True)
-        # OpenStreetMap reference like "node/123456" for gyms imported by import_osm_gyms; blank for gyms added by hand
-        osm_ref = models.CharField(max_length=32, unique=True, null=True, blank=True)
-            
-        objects = GymQuerySet.as_manager()
-        
-        class Meta:
-            ordering = ['name']
-            
-        def __str__(self):
-            return self.name
-        
+    """A gym: where it is, when it's open, what it costs and what it has."""
+
+    name = models.CharField(max_length=200)
+    location = models.PointField(srid=4326)
+    opening_time = models.TimeField(null=True, blank=True)
+    closing_time = models.TimeField(null=True, blank=True)
+    is_24_hours_open = models.BooleanField(default=False)
+    facilities = models.ManyToManyField(Facility, related_name="gyms", blank=True)
+    website = models.URLField(blank=True)
+    address = models.CharField(max_length=400, blank=True)
+    monthly_price = models.DecimalField(
+        max_digits=8, decimal_places=2, validators=[MinValueValidator(0)], blank=True, null=True
+    )
+    # OpenStreetMap reference like "node/123456" for gyms imported by import_osm_gyms; blank for gyms added by hand
+    osm_ref = models.CharField(max_length=32, unique=True, null=True, blank=True)
+
+    objects = GymQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class Area(models.Model):
     """A named area of Dublin, stored as a polygon boundary."""
 
