@@ -144,6 +144,22 @@ The `mobile/` folder is a small Cordova project that opens the live site in an a
 6. **Visits.** Log in, turn on check-in tracking, and you'll get a prompt when you're at a gym. Your recent visits are listed underneath.
 7. **Install it.** On a phone, use "Add to Home screen" in the browser to install it like an app.
 
+## Check-ins working
+
+Tested on the live site on 8 Dec 2026, with the location set to West Wood Club using Chrome DevTools → Sensors. The server re-checks the distance in PostGIS, so a check-in only works within 100 m of a real gym.
+
+**1. Geofence detects the gym**
+
+![Check-in prompt: 0 m from West Wood Club](docs/screenshots/checkin-prompt.png)
+
+**2. Check-in saved to Recent visits**
+
+![West Wood Club in Recent visits](docs/screenshots/checkin-saved.png)
+
+**3. Second check-in within the hour is blocked (409 Conflict)**
+
+![Already checked in within the last hour](docs/screenshots/checkin-cooldown.png)
+
 ## Known limitations
 
 - **Missing data.** Most OSM gyms don't have prices, hours or facilities, so those filters mainly match the chain gyms and my sample gyms. Gyms with no data show "not listed" instead of a made-up value.

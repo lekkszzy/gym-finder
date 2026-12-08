@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy script: run on the Azure server to pull the latest code and rebuild.
+# Deploy script: run on the Oracle Cloud server to pull the latest code and rebuild.
 # Usage: bash deploy.sh
 set -euo pipefail   # stop on the first error
 
